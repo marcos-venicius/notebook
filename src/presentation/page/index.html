@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Only Notebook's own assets, and nothing that leaves the machine (NFR-06). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src notebook:; style-src notebook:; font-src notebook:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Notebook</title>
+    <link rel="stylesheet" href="/style.css" />
+    <!-- Rust fills in the language, the theme and the interface text before
+         serving this page (see protocol.rs). -->
+    <script type="application/json" id="strings">{}</script>
+    <script type="module" src="/dom/app.js"></script>
+  </head>
+  <body>
+    <!-- The buttons stay disabled until what they open exists. -->
+    <nav id="tabs" data-i18n-label="tabs.label">
+      <button class="icon" type="button" disabled data-i18n-label="button.manager">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="M9 5v14" />
+        </svg>
+      </button>
+      <div id="tabs-list" role="tablist">
+        <button class="tab" type="button" role="tab" aria-selected="true" data-i18n="note.untitled"></button>
+      </div>
+      <button class="icon" type="button" disabled data-i18n-label="tabs.new">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>
+      </button>
+      <span class="spacer"></span>
+      <button class="icon" type="button" disabled data-i18n-label="button.help">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01" />
+        </svg>
+      </button>
+      <button class="icon" type="button" disabled data-i18n-label="button.settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" />
+          <circle cx="15" cy="6" r="2" />
+          <circle cx="9" cy="12" r="2" />
+          <circle cx="17" cy="18" r="2" />
+        </svg>
+      </button>
+    </nav>
+    <main id="note"></main>
+    <footer id="status"><span data-i18n="note.untitled"></span></footer>
+  </body>
+</html>

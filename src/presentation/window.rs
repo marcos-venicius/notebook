@@ -1,0 +1,101 @@
+//! The window and its webview. GUI glue: it needs a display, so it is left
+//! out of mutation testing and checked by running Notebook.
+
+use std::thread;
+use std::time::Duration;
+
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::unix::WindowExtUnix;
+use tao::window::{Window, WindowBuilder};
+use wry::http::Response as HttpResponse;
+use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix};
+
+use super::i18n::Strings;
+use super::ipc::{self, Message};
+use super::protocol::{self, SCHEME};
+use crate::application::settings::{Language, Theme};
+
+/// The size the window opens at, in logical pixels.
+const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
+
+/// How long the window waits hidden for the page before it is shown anyway,
+/// so that a page that never answers still leaves a window to close.
+const REVEAL_ANYWAY: Duration = Duration::from_secs(5);
+
+enum UserEvent {
+    Page(Message),
+    Reveal,
+}
+
+/// Opens the window and runs until it is closed.
+///
+/// # Errors
+///
+/// When the window or its webview cannot be made, with the reason.
+pub fn run(language: Language, theme: Theme) -> Result<(), String> {
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let window = WindowBuilder::new()
+        .with_title(Strings::new(language).text("app.name"))
+        .with_inner_size(LogicalSize::new(DEFAULT_SIZE.0, DEFAULT_SIZE.1))
+        .with_visible(false)
+        .build(&event_loop)
+        .map_err(|error| error.to_string())?;
+    let shell = protocol::shell(language, theme);
+    let webview = build_webview(&window, shell, event_loop.create_proxy())
+        .map_err(|error| error.to_string())?;
+    let late = event_loop.create_proxy();
+    thread::spawn(move || {
+        thread::sleep(REVEAL_ANYWAY);
+        late.send_event(UserEvent::Reveal).ok();
+    });
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(UserEvent::Page(Message::Ready) | UserEvent::Reveal) => {
+                if !window.is_visible() {
+                    window.set_visible(true);
+                    webview.focus().ok();
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => *control_flow = ControlFlow::Exit,
+            _ => {}
+        }
+    })
+}
+
+fn build_webview(
+    window: &Window,
+    shell: String,
+    proxy: EventLoopProxy<UserEvent>,
+) -> wry::Result<WebView> {
+    let origin = protocol::url("/");
+    let builder = WebViewBuilder::new()
+        .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
+            let response = protocol::serve(request.uri().path(), &shell);
+            HttpResponse::builder()
+                .status(response.status)
+                .header("Content-Type", response.mime)
+                .header("Cache-Control", "no-store")
+                .body(response.body)
+                .unwrap_or_default()
+        })
+        .with_ipc_handler(move |request| {
+            if let Some(message) = ipc::decode(request.body()) {
+                proxy.send_event(UserEvent::Page(message)).ok();
+            }
+        })
+        // The page never leaves itself.
+        .with_navigation_handler(move |url| url.starts_with(&origin))
+        .with_url(protocol::url("/"));
+    // Through GTK's own container: wry's generic builder only accepts an X11
+    // handle, so it fails on a native Wayland session.
+    match window.default_vbox() {
+        Some(container) => builder.build_gtk(container),
+        None => builder.build_gtk(window.gtk_window()),
+    }
+}

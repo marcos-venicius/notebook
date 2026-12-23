@@ -73,6 +73,7 @@ What is still to be decided is in section 13.
 - **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (code blocks,
   images, raw HTML and so on) is shown as plain text and is written back unchanged. Opening a
   note and saving it with no edits leaves the file identical, byte for byte.
+  A file that is not UTF-8 text is not opened, since showing and saving it could lose some of it.
 
 ## 4. Inserting blocks with `/`
 
@@ -179,6 +180,8 @@ They work as in `csview`:
   manager when they want to.
 - **FR-33** Saving writes to a temporary file and swaps it in atomically. If it fails, the file
   on disk stays intact and the changes stay pending.
+  The file keeps its permissions. When the note is a symbolic link, the file it leads to is the
+  one saved and the link stays.
 - **FR-34** If an open note changes on disk, a bar offers to reload it. With unsaved changes, it
   asks whether to reload and lose them or to keep them.
 

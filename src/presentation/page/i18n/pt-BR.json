@@ -1,0 +1,10 @@
+{
+  "app.name": "Notebook",
+  "error.window": "Não foi possível abrir a janela: {reason}",
+  "note.untitled": "Sem título",
+  "tabs.label": "Notas abertas",
+  "tabs.new": "Nova aba",
+  "button.manager": "Gerenciador de notas",
+  "button.help": "Ajuda",
+  "button.settings": "Ajustes"
+}

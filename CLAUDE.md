@@ -8,9 +8,10 @@ Rust binary built on tao + wry, Linux only for now. Its siblings are `~/tools/cs
 (`csview`), whose architecture and way of working it follows, and `~/tools/mark`. Look there
 first for anything this project needs (see "Reuse before you write").
 
-**There is no app yet.** Milestone M0 brought the crate with its empty layers, the hooks and
-`scripts/check.sh`, adapted from csview. The binary only prints its version. The installer and
-its tests arrive with M8.
+**The app only opens an empty window so far.** Milestone M2 brought the window, the page with its
+fonts, themes and translations, and the reading and writing of notes, which nothing on screen uses
+yet: the editor arrives with M3. The buttons of the tab strip stay disabled until what they open
+exists. The installer and its tests arrive with M8.
 
 ## Ground rules
 
