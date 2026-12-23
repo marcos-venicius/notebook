@@ -155,3 +155,18 @@ fn both_dark_palettes_agree() {
     assert!(system.len() > 10);
     assert_eq!(system, chosen);
 }
+
+/// What lets the editor's library run under the page's policy (NFR-06).
+#[test]
+fn the_library_needs_nothing_the_policy_forbids() {
+    let library = fs::read_to_string(root().join(PAGE).join("vendor/codemirror.js")).unwrap();
+    for forbidden in [
+        "eval(",
+        "new Function",
+        "fetch(",
+        "XMLHttpRequest",
+        "import(",
+    ] {
+        assert!(!library.contains(forbidden), "{forbidden}");
+    }
+}

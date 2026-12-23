@@ -1,6 +1,7 @@
 //! The window and its webview. GUI glue: it needs a display, so it is left
 //! out of mutation testing and checked by running Notebook.
 
+use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use super::i18n::Strings;
 use super::ipc::{self, Message};
 use super::protocol::{self, SCHEME};
 use crate::application::settings::{Language, Theme};
+use crate::domain::link::is_web_address;
 
 /// The size the window opens at, in logical pixels.
 const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
@@ -42,7 +44,7 @@ pub fn run(language: Language, theme: Theme) -> Result<(), String> {
         .with_visible(false)
         .build(&event_loop)
         .map_err(|error| error.to_string())?;
-    let shell = protocol::shell(language, theme);
+    let shell = protocol::shell(language, theme, &protocol::nonce());
     let webview = build_webview(&window, shell, event_loop.create_proxy())
         .map_err(|error| error.to_string())?;
     let late = event_loop.create_proxy();
@@ -59,6 +61,11 @@ pub fn run(language: Language, theme: Theme) -> Result<(), String> {
                     webview.focus().ok();
                 }
             }
+            Event::UserEvent(UserEvent::Page(Message::OpenLink { address })) => {
+                if is_web_address(&address) {
+                    open_outside(address);
+                }
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
@@ -66,6 +73,12 @@ pub fn run(language: Language, theme: Theme) -> Result<(), String> {
             _ => {}
         }
     })
+}
+
+/// Hands `address` to the desktop, which opens it in the browser. On a thread
+/// of its own, since it waits for the helper to end.
+fn open_outside(address: String) {
+    thread::spawn(move || Command::new("xdg-open").arg(address).status());
 }
 
 fn build_webview(

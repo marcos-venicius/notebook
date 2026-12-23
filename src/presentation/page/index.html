@@ -2,11 +2,14 @@
 <html lang="en-US">
   <head>
     <meta charset="utf-8" />
-    <!-- Only Notebook's own assets, and nothing that leaves the machine (NFR-06). -->
+    <!-- Only Notebook's own assets, and nothing that leaves the machine (NFR-06). The editor's
+         library puts its styles in the page itself, which NONCE allows and no one else can
+         use: Rust replaces it with a new one every time Notebook opens. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src notebook:; style-src notebook:; font-src notebook:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src notebook:; style-src notebook: 'nonce-NONCE'; font-src notebook:; connect-src 'none'; form-action 'none'; base-uri 'none'"
     />
+    <meta name="style-nonce" content="NONCE" />
     <title>Notebook</title>
     <link rel="stylesheet" href="/style.css" />
     <!-- Rust fills in the language, the theme and the interface text before

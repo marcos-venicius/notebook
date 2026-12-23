@@ -6,7 +6,8 @@
     "useIgnoreFile": true
   },
   "files": {
-    "ignoreUnknown": true
+    "ignoreUnknown": true,
+    "includes": ["**", "!src/presentation/page/vendor/*.js"]
   },
   "formatter": {
     "enabled": true,

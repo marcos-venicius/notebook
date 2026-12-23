@@ -2,12 +2,12 @@ milestone,category,item,requirements,status,commits
 M0,tooling,"Crate scaffold, pinned toolchain, formatter and linter configuration","NFR-01, NFR-02, NFR-05",done,85d24a7
 M0,tooling,"Commit-msg hook and scripts/check.sh, adapted from csview",NFR-07,done,85d24a7
 M1,feature,"Prototype to choose the editor's library: marks at the caret, a table, unchanged files and columns, in WebKitGTK","NFR-08, FR-01, FR-04, FR-12, FR-16, FR-37",done,96766f4
-M2,feature,"Window, embedded fonts and assets, Sereno themes, en-US and pt-BR","NFR-01, NFR-06, FR-38, FR-40, FR-41, FR-42",done,
-M2,feature,Read and write Markdown with nothing lost,"FR-02, FR-12, FR-20",done,
-M3,feature,"Paragraphs, headings, quotes and dividers","FR-02, FR-03, FR-04",to do,
-M3,feature,"Bold, italic, underline and links","FR-02, FR-03, FR-05, FR-06, FR-08",to do,
-M3,feature,"Bulleted, numbered and task lists","FR-02, FR-03, FR-07, FR-09",to do,
-M3,feature,Undo and redo; half a screen down and up,"FR-10, FR-57",to do,
+M2,feature,"Window, embedded fonts and assets, Sereno themes, en-US and pt-BR","NFR-01, NFR-06, FR-38, FR-40, FR-41, FR-42",done,ac3cb9a
+M2,feature,Read and write Markdown with nothing lost,"FR-02, FR-12, FR-20",done,ac3cb9a
+M3,feature,"Paragraphs, headings, quotes and dividers","FR-02, FR-03, FR-04",done,
+M3,feature,"Bold, italic, underline and links","FR-02, FR-03, FR-05, FR-06, FR-08",done,
+M3,feature,"Bulleted, numbered and task lists","FR-02, FR-03, FR-07, FR-09",done,
+M3,feature,Undo and redo; half a screen down and up,"FR-10, FR-57",done,
 M4,feature,"Save, unsaved mark, confirmation on closing, new note","FR-30, FR-31, FR-32, FR-33, FR-55",to do,
 M4,feature,Changes on disk while a note is open,FR-34,to do,
 M5,feature,First run: choose the notes folder,FR-21,to do,

@@ -32,7 +32,8 @@ What is still to be decided is in section 13.
   leaves the notes and the settings alone.
 - **NFR-05** Every new dependency needs an explicit reason.
 - **NFR-06** Nothing leaves the machine: no network request, no telemetry. The page's Content
-  Security Policy allows only the app's own assets.
+  Security Policy allows only the app's own assets, and the styles the editor's library makes,
+  under a nonce that is new every time the app opens.
 - **NFR-07** The same checks as `csview`: a `commit-msg` hook, strict formatters and linters at
   pinned versions, `scripts/check.sh`, and mutation testing scoped to what changed.
 - **NFR-08** The editor is **built on CodeMirror 6** (MIT), not written from scratch. Its bundle is
@@ -48,19 +49,27 @@ What is still to be decided is in section 13.
   tables, quotes and dividers. Supported inline formats: bold, italic, underline and links.
 - **FR-03** Typing Markdown formats as it is typed: `# ` to `###### ` for headings, `- ` for a
   bullet, `1. ` for a numbered item, `[ ] ` for a task, `> ` for a quote, `---` for a divider,
-  `**bold**`, `*italic*` and `[text](address)`.
+  `**bold**`, `*italic*` and `[text](address)`. `---` right under a paragraph is a divider too: a
+  blank line goes between them, since Markdown would make the paragraph a heading.
 - **FR-04** The Markdown marks are hidden, except those of the element the caret is in, which
   show dimmed so that they can be edited. A heading's `#` marks show in the left margin, so
-  the heading does not move when they appear.
+  the heading does not move when they appear. A list's marks always show as its bullet, number or
+  checkbox, and the caret never stops before a bullet or a checkbox.
 - **FR-05** **Underline** has no Markdown syntax. `Alt+U` applies it, since `Ctrl+U` moves
   through the note (FR-57), and it is written in the file as `<u>text</u>`.
 - **FR-06** `Ctrl+B`, `Ctrl+I`, `Alt+U` and `Ctrl+K` apply or remove bold, italic, underline
-  and a link on the selection.
+  and a link on the selection. With no selection, they put the marks around the caret, or take
+  off the format it is in. Over several lines, each line gets its own marks. A new link leaves
+  the caret in its address.
 - **FR-07** Clicking a task's checkbox checks or unchecks it. A checked task shows dimmed.
 - **FR-08** `Ctrl+click` on a link opens it: a web address in the browser, another note in a
-  tab. A plain click places the caret.
+  tab. A plain click places the caret. Only `http`, `https` and `mailto` addresses leave
+  Notebook; any other opens nothing.
 - **FR-09** `Enter` in a list starts the next item, and in an empty item leaves the list. `Tab`
-  and `Shift+Tab` indent and outdent an item. Numbered lists renumber themselves.
+  and `Shift+Tab` indent and outdent an item, with everything inside it, and do nothing outside a
+  list. `Enter` in an empty item inside another goes out one level. Numbered lists renumber
+  themselves when an edit adds, removes or moves an item, from the number they start at. `Enter`
+  in an empty line of a quote leaves the quote.
 - **FR-10** **Undo and redo** (`Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y`) per tab, for the whole
   session, covering every edit of the note's content.
 - **FR-11** **Find** in the note. `Ctrl+F` opens a search bar at the top right of the page, which

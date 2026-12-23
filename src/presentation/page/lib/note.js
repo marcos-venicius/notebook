@@ -1,0 +1,75 @@
+// The Markdown the editor understands (FR-02), and what the other modules
+// ask of its syntax tree.
+
+import {
+  commonmarkLanguage,
+  ensureSyntaxTree,
+  Language,
+  Table,
+  TaskList,
+} from "../vendor/codemirror.js";
+
+/** CommonMark with task lists, and tables so that they are not taken for text. */
+export const noteLanguage = new Language(
+  commonmarkLanguage.data,
+  commonmarkLanguage.parser.configure([Table, TaskList]),
+);
+
+/** How long an edit may wait for the text to be read up to where it is. */
+const PATIENCE = 100;
+
+/** The syntax tree of `state`, read at least up to `upto`. */
+export function treeOf(state, upto) {
+  return ensureSyntaxTree(state, upto, PATIENCE) ?? noteLanguage.parser.parse(state.sliceDoc());
+}
+
+/** Every node called `name` that touches `from` to `to`, outermost first. */
+export function nodesIn(state, name, from, to) {
+  const found = [];
+  treeOf(state, to).iterate({
+    from,
+    to,
+    enter(node) {
+      if (node.name === name) {
+        found.push(node.node);
+      }
+    },
+  });
+  return found;
+}
+
+/** The `<u>…</u>` pairs among the nodes that touch `from` to `to` (FR-05). */
+export function underlinesIn(state, from, to) {
+  const pairs = new Map();
+  for (const tag of nodesIn(state, "HTMLTag", from, to)) {
+    const pair = underlineOf(state, tag);
+    if (pair) {
+      pairs.set(pair.from, pair);
+    }
+  }
+  return [...pairs.values()];
+}
+
+/** The pair `tag` opens or closes, among the marks of the same text. */
+function underlineOf(state, tag) {
+  const own = state.sliceDoc(tag.from, tag.to);
+  const opens = own === "<u>";
+  if (!opens && own !== "</u>") {
+    return null;
+  }
+  const next = opens ? "nextSibling" : "prevSibling";
+  let depth = 1;
+  for (let node = tag[next]; node; node = node[next]) {
+    const text = state.sliceDoc(node.from, node.to);
+    if (text === own) {
+      depth++;
+    } else if (text === (opens ? "</u>" : "<u>")) {
+      depth--;
+    }
+    if (depth === 0) {
+      const [open, close] = opens ? [tag, node] : [node, tag];
+      return { from: open.from, innerFrom: open.to, innerTo: close.from, to: close.to };
+    }
+  }
+  return null;
+}

@@ -2,6 +2,8 @@
 //! binary. Nothing is read from disk and nothing else is reachable.
 
 use std::borrow::Cow;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 
 use super::i18n;
 use crate::application::settings::{Language, Theme};
@@ -24,6 +26,7 @@ const TEMPLATE: &str = include_str!("page/index.html");
 /// Every asset: its path, its content type and its bytes.
 const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/app.js", JS, include_bytes!("page/dom/app.js")),
+    ("/dom/editor.js", JS, include_bytes!("page/dom/editor.js")),
     (
         "/fonts/inter-latin-ext.woff2",
         WOFF2,
@@ -64,8 +67,18 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         WOFF2,
         include_bytes!("page/fonts/literata-latin.woff2"),
     ),
+    ("/lib/format.js", JS, include_bytes!("page/lib/format.js")),
     ("/lib/i18n.js", JS, include_bytes!("page/lib/i18n.js")),
+    ("/lib/keys.js", JS, include_bytes!("page/lib/keys.js")),
+    ("/lib/lists.js", JS, include_bytes!("page/lib/lists.js")),
+    ("/lib/look.js", JS, include_bytes!("page/lib/look.js")),
+    ("/lib/note.js", JS, include_bytes!("page/lib/note.js")),
     ("/style.css", CSS, include_bytes!("page/style.css")),
+    (
+        "/vendor/codemirror.js",
+        JS,
+        include_bytes!("page/vendor/codemirror.js"),
+    ),
 ];
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -89,15 +102,26 @@ pub fn asset_paths() -> impl Iterator<Item = &'static str> {
     ASSETS.iter().map(|(path, _, _)| *path)
 }
 
-/// The page for `language` and `theme`, with the interface text in it, so it
-/// is complete before any script runs.
+/// A word nobody can guess, new at every call, from the randomness the
+/// standard library seeds its maps with.
 #[must_use]
-pub fn shell(language: Language, theme: Theme) -> String {
+pub fn nonce() -> String {
+    let word = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", word(), word())
+}
+
+/// The page for `language` and `theme`, with the interface text in it, so it
+/// is complete before any script runs. Only styles that carry `nonce` are let
+/// into it, besides the stylesheet.
+#[must_use]
+pub fn shell(language: Language, theme: Theme, nonce: &str) -> String {
     let theme = theme
         .attribute()
         .map(|name| format!(" data-theme=\"{name}\""))
         .unwrap_or_default();
     TEMPLATE
+        .replace("'nonce-NONCE'", &format!("'nonce-{nonce}'"))
+        .replace("content=\"NONCE\"", &format!("content=\"{nonce}\""))
         .replacen(
             "<html lang=\"en-US\">",
             &format!("<html lang=\"{}\"{theme}>", language.tag()),
@@ -165,24 +189,41 @@ mod tests {
         let policy = &TEMPLATE[from..from + TEMPLATE[from..].find('"').unwrap()];
         assert_eq!(
             policy,
-            "default-src 'none'; script-src notebook:; style-src notebook:; font-src notebook:; \
+            "default-src 'none'; script-src notebook:; style-src notebook: 'nonce-NONCE'; \
+             font-src notebook:; \
              connect-src 'none'; form-action 'none'; base-uri 'none'"
         );
     }
 
     #[test]
     fn the_shell_carries_language_theme_and_text() {
-        let page = shell(Language::PtBr, Theme::SerenoDark);
+        let page = shell(Language::PtBr, Theme::SerenoDark, "abc");
         assert!(page.contains("<html lang=\"pt-BR\" data-theme=\"sereno-dark\">"));
         assert_eq!(strings(&page)["note.untitled"], "Sem título");
     }
 
     #[test]
     fn the_system_theme_sets_no_attribute() {
-        let page = shell(Language::EnUs, Theme::System);
+        let page = shell(Language::EnUs, Theme::System, "abc");
         assert!(page.contains("<html lang=\"en-US\">"));
         assert!(!page.contains("data-theme"));
         assert_eq!(strings(&page)["note.untitled"], "Untitled");
+    }
+
+    #[test]
+    fn the_nonce_is_in_the_policy_and_where_the_page_reads_it() {
+        let page = shell(Language::EnUs, Theme::System, "abc");
+        assert!(page.contains("style-src notebook: 'nonce-abc';"));
+        assert!(page.contains("<meta name=\"style-nonce\" content=\"abc\" />"));
+    }
+
+    #[test]
+    fn a_nonce_is_long_and_never_the_same() {
+        let first = nonce();
+        assert_eq!(first.len(), 32);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(first, nonce());
+        assert_ne!(first[..16], first[16..]);
     }
 
     #[test]

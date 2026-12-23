@@ -2,4 +2,5 @@
 //! unsaved state and zoom. It knows nothing about the window, the webview, the
 //! filesystem or threads.
 
+pub mod link;
 pub mod note_text;

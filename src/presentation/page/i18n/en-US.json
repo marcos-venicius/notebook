@@ -1,6 +1,7 @@
 {
   "app.name": "Notebook",
   "error.window": "Could not open the window: {reason}",
+  "note.label": "Note",
   "note.untitled": "Untitled",
   "tabs.label": "Open notes",
   "tabs.new": "New tab",

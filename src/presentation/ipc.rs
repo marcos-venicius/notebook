@@ -3,11 +3,16 @@
 use serde::Deserialize;
 
 /// What the page says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
     /// The page is drawn, fonts included: the window can be shown.
     Ready,
+    /// A link was opened (FR-08), with its address as the note has it.
+    OpenLink {
+        /// The address.
+        address: String,
+    },
 }
 
 /// The message in `body`, or `None` when it is not one.
@@ -23,6 +28,12 @@ mod tests {
     #[test]
     fn reads_a_message() {
         assert_eq!(decode(r#"{"type":"ready"}"#), Some(Message::Ready));
+        assert_eq!(
+            decode(r#"{"type":"open_link","address":"https://a.b"}"#),
+            Some(Message::OpenLink {
+                address: "https://a.b".to_owned()
+            })
+        );
     }
 
     #[test]

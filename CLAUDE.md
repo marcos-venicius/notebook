@@ -8,10 +8,10 @@ Rust binary built on tao + wry, Linux only for now. Its siblings are `~/tools/cs
 (`csview`), whose architecture and way of working it follows, and `~/tools/mark`. Look there
 first for anything this project needs (see "Reuse before you write").
 
-**The app only opens an empty window so far.** Milestone M2 brought the window, the page with its
-fonts, themes and translations, and the reading and writing of notes, which nothing on screen uses
-yet: the editor arrives with M3. The buttons of the tab strip stay disabled until what they open
-exists. The installer and its tests arrive with M8.
+**Notes cannot be opened or saved yet.** Milestone M3 brought the editor, with every block and format
+but tables, on an empty note: the reading and writing of files (M2) is there and tested, but nothing
+on screen uses it before M4. The buttons of the tab strip stay disabled until what they open exists.
+The installer and its tests arrive with M8.
 
 ## Ground rules
 
@@ -110,7 +110,7 @@ same bytes (FR-12), over a set of real and awkward Markdown files.
 
 The GUI glue is the one exception, because it needs a display: `src/main.rs`,
 `src/presentation/window.rs` and the page's DOM code under `src/presentation/page/dom/`. It is
-excluded from mutation, checked by running Notebook in the real session, and kept thin: any
+excluded from mutation (as is `page/vendor/`, which is not our code), checked by running Notebook in the real session, and kept thin: any
 decision that can be made without a window or the DOM goes in a tested module
 (`src/presentation/*.rs`, `src/presentation/page/lib/`).
 
@@ -251,6 +251,13 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
     given the same state and the same transactions, each scrolled to where the one before it ends.
     A scroll handler, a mouse selection style and the focus following the caret make them act as
     one. This is our code, and the most delicate part of the editor.
+- **How the editor is built**: `page/lib/look.js` says how a note looks, `lists.js` and `format.js`
+  what each key and click changes, `note.js` reads the syntax tree and `keys.js` ties keys to
+  changes. They use the library's state and tree, never its view, so `node --test` covers them.
+  `page/dom/editor.js` is the only module that uses the view. The library itself is
+  `page/vendor/codemirror.js`; its README has the commands that make it. The library puts its
+  styles in a `<style>` element, which the page's policy lets in by a nonce: a test page with a
+  looser policy hides what the real window blocks, so check the real binary too.
 - The module layout above is the target. Before adding a module, crate or folder that does not
   fit it, ask.
 
