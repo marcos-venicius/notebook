@@ -236,8 +236,20 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   undo history. Everything else follows the layers: files, folders, names, tabs and settings are
   decided in Rust. Keep the library behind one module of ours, so that the rest of the page
   never calls it directly.
-- **Still open:** which library. The prototype of milestone M1 chooses it (`REQUIREMENTS.md`,
-  section 13). Do not settle it in passing.
+- **The library is CodeMirror 6**, chosen by the prototype of milestone M1, which ran in WebKitGTK
+  with real key and mouse events. What it showed, to build on:
+  - The document is the Markdown text itself, so nothing is lost on saving. CodeMirror turns every
+    line ending into `\n` unless `EditorState.lineSeparator` is set to `\n`: with it, a file of
+    mixed endings keeps its `\r` in the text; one that is all CRLF is converted and put back.
+  - Marks are hidden with replace decorations, worked out only for the visible ranges. Doing it for
+    the whole note on every key is slow in a long one.
+  - A table is a block widget, and block decorations must come from a state field. The cell being
+    edited is a small editor of its own, whose changes go to the note's text, and undo and redo in
+    it act on the note. An undo can remove the row being edited: the focus then goes to the note.
+  - CodeMirror lays text out in a single column. The columns of FR-37 are one view per column, all
+    given the same state and the same transactions, each scrolled to where the one before it ends.
+    A scroll handler, a mouse selection style and the focus following the caret make them act as
+    one. This is our code, and the most delicate part of the editor.
 - The module layout above is the target. Before adding a module, crate or folder that does not
   fit it, ask.
 

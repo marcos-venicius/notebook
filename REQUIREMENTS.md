@@ -35,7 +35,7 @@ What is still to be decided is in section 13.
   Security Policy allows only the app's own assets.
 - **NFR-07** The same checks as `csview`: a `commit-msg` hook, strict formatters and linters at
   pinned versions, `scripts/check.sh`, and mutation testing scoped to what changed.
-- **NFR-08** The editor is **built on an existing library, not written from scratch**. Its bundle is
+- **NFR-08** The editor is **built on CodeMirror 6** (MIT), not written from scratch. Its bundle is
   built once, pinned to a version and kept in the repository with its license and the commands
   that made it, as `mark` does with mermaid, so building Notebook needs no npm. It runs under
   NFR-06: no `eval` and no network.
@@ -303,15 +303,6 @@ mouse, the menus and every shortcut of section 10 work the same in both.
 ## 13. Open items
 
 To be decided before the work that needs them:
-
-- [ ] **The editor's library.** The editor is built on an existing library, embedded in the
-      binary (NFR-08). The prototype of M1 chooses it. Candidates, both MIT:
-  - **CodeMirror 6**, the first to try: its document is the Markdown text itself, which suits
-    FR-04 (marks shown at the caret) and FR-12 (files unchanged byte for byte). To prove:
-    editing tables in place (FR-16 to FR-18) and columns when zoomed out (FR-37), which its
-    single-column layout may not allow.
-  - **ProseMirror**: its document is a tree of blocks, which suits tables and columns. To
-    prove: FR-04 and FR-12, since the Markdown is written again from the tree on save.
 
 - [ ] Whether the Helix motions are always on or a setting (section 11)
 - [ ] Icon, following the family's rules: flat, one `<rect>` in `#1f6feb` and one white `<path>`
