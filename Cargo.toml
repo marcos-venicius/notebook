@@ -1,0 +1,27 @@
+[package]
+name = "notebook"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "A minimalist desktop app for notes: Markdown syntax, always shown formatted."
+license = "MIT"
+publish = false
+
+# Every dependency carries the reason it is here, and the next one has to earn
+# its line too (see CLAUDE.md). Each one arrives with the code that needs it.
+[dependencies]
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

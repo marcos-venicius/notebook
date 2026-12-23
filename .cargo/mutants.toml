@@ -1,0 +1,8 @@
+# main.rs and presentation/window.rs are the GUI glue: the event loop and the
+# webview. They need a display and a session, so they are checked by running
+# Notebook (CLAUDE.md, "Tests and mutation testing"), and kept thin so that
+# every decision lives in a tested module.
+exclude_globs = [
+  "src/main.rs",
+  "src/presentation/window.rs",
+]

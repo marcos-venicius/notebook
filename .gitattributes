@@ -1,0 +1,7 @@
+# Every text file is checked out with LF line ends: the page's files are
+# embedded in the binary as they are checked out, and the tests compare them.
+* text=auto eol=lf
+
+# Binary files, never converted.
+*.png binary
+*.woff2 binary

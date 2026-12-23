@@ -1,0 +1,317 @@
+# Notebook — Requirements
+
+A minimalist desktop app for taking notes: a page to write on, tabs, and folders managed
+inside the app. Notes are written with Markdown syntax and are always shown formatted, with
+no switch between an editor and a preview. Linux only for now.
+
+The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
+family as `mark` and `csview`.
+
+What is still to be decided is in section 13.
+
+---
+
+## 1. Scope
+
+- **MVP**: the enriched text editor, tabs, the note manager, zoom, settings, saving and
+  installing. It has **no modes**: it is used with the mouse and the usual shortcuts of any
+  editor. The only Helix-like keys are `j` and `k` in the note manager (FR-53) and `Ctrl+D` and
+  `Ctrl+U` in the note (FR-57).
+- **After the MVP**: a short list of Helix motions (section 11).
+
+## 2. Stack and platform
+
+- **NFR-01** A single Rust binary using **tao + wry**, the same base as `mark` and `csview`.
+  No bundled browser and no frontend build step: CSS, JS and fonts are compiled into the
+  binary.
+- **NFR-02** The architecture follows `csview`'s layers (domain, application, infrastructure,
+  presentation), as `CLAUDE.md` describes.
+- **NFR-03** Target platform: Linux, tested on Wayland (COSMIC).
+- **NFR-04** Distribution: `install.sh`, which builds and installs the binary, the `.desktop`
+  file and the icon under `~/.local` (or `PREFIX`), and `uninstall.sh`, which removes them and
+  leaves the notes and the settings alone.
+- **NFR-05** Every new dependency needs an explicit reason.
+- **NFR-06** Nothing leaves the machine: no network request, no telemetry. The page's Content
+  Security Policy allows only the app's own assets.
+- **NFR-07** The same checks as `csview`: a `commit-msg` hook, strict formatters and linters at
+  pinned versions, `scripts/check.sh`, and mutation testing scoped to what changed.
+- **NFR-08** The editor is **built on an existing library, not written from scratch**. Its bundle is
+  built once, pinned to a version and kept in the repository with its license and the commands
+  that made it, as `mark` does with mermaid, so building Notebook needs no npm. It runs under
+  NFR-06: no `eval` and no network.
+
+## 3. The editor
+
+- **FR-01** The note is **always shown formatted and always editable**. There is no source
+  view and no preview mode.
+- **FR-02** Supported blocks: paragraphs, headings, bulleted lists, numbered lists, task lists,
+  tables, quotes and dividers. Supported inline formats: bold, italic, underline and links.
+- **FR-03** Typing Markdown formats as it is typed: `# ` to `###### ` for headings, `- ` for a
+  bullet, `1. ` for a numbered item, `[ ] ` for a task, `> ` for a quote, `---` for a divider,
+  `**bold**`, `*italic*` and `[text](address)`.
+- **FR-04** The Markdown marks are hidden, except those of the element the caret is in, which
+  show dimmed so that they can be edited. A heading's `#` marks show in the left margin, so
+  the heading does not move when they appear.
+- **FR-05** **Underline** has no Markdown syntax. `Alt+U` applies it, since `Ctrl+U` moves
+  through the note (FR-57), and it is written in the file as `<u>text</u>`.
+- **FR-06** `Ctrl+B`, `Ctrl+I`, `Alt+U` and `Ctrl+K` apply or remove bold, italic, underline
+  and a link on the selection.
+- **FR-07** Clicking a task's checkbox checks or unchecks it. A checked task shows dimmed.
+- **FR-08** `Ctrl+click` on a link opens it: a web address in the browser, another note in a
+  tab. A plain click places the caret.
+- **FR-09** `Enter` in a list starts the next item, and in an empty item leaves the list. `Tab`
+  and `Shift+Tab` indent and outdent an item. Numbered lists renumber themselves.
+- **FR-10** **Undo and redo** (`Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y`) per tab, for the whole
+  session, covering every edit of the note's content.
+- **FR-11** **Find** in the note. `Ctrl+F` opens a search bar at the top right of the page, which
+  looks for text in the note, ignoring case and accents. Every match is marked as it is typed, and
+  the bar shows which one is current and how many there are. `Enter` and `Shift+Enter` go to the
+  next and the previous match; `Esc` closes the bar and leaves the current match selected. After
+  the MVP, `/` opens it too, in NORMAL (FR-47).
+- **FR-57** `Ctrl+D` and `Ctrl+U` move half a screen down and up, as in Helix: the page scrolls and
+  the caret goes with it. With a selection, it is dropped.
+- **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (code blocks,
+  images, raw HTML and so on) is shown as plain text and is written back unchanged. Opening a
+  note and saving it with no edits leaves the file identical, byte for byte.
+
+## 4. Inserting blocks with `/`
+
+- **FR-13** Typing `/` at the start of an empty paragraph opens a menu of blocks: heading,
+  list, numbered list, task list, table, quote, divider and link. Each entry shows the
+  Markdown that does the same.
+- **FR-14** Typing narrows the list, `↑` and `↓` move, `Enter` or a click inserts and `Esc`
+  closes, leaving the text typed. Names work in both languages whatever the interface's:
+  `/table` and `/tabela` are the same.
+
+## 5. Tables
+
+- **FR-15** `/table` inserts a table with a header and places the caret in its first cell.
+- **FR-16** `Tab` and `Shift+Tab` go to the next and previous cell. `Tab` in the last cell adds
+  a row.
+- **FR-17** With the pointer over a table, or the caret in it, a `+` on its right edge adds a
+  column and one below it adds a row.
+- **FR-18** A right click on a cell offers: row above, row below, column to the left, column to
+  the right, align column, delete row and delete column.
+- **FR-19** Tables are written in the file as Markdown pipe tables.
+
+## 6. Notes and folders
+
+- **FR-20** Every note is a **`.md` file in an ordinary folder**, and every folder inside it is
+  a folder in the app. The files open in `mark`, in Helix or anywhere else.
+- **FR-21** The first run asks where to keep the notes, proposing `~/Notas` in pt-BR and
+  `~/Notes` in en-US, and creates the folder when it does not exist. The settings can change
+  it later.
+- **FR-22** The **note manager** is a panel on the left, opened and closed with `Ctrl+Shift+E`
+  or the button at the start of the tab strip. It shows folders and notes, without the `.md`,
+  so the system's file explorer is never needed.
+- **FR-23** Folders come first, then notes, each by name; there is no manual order. A click on a
+  note opens it, a click on a folder opens or closes it. A right click opens a menu, and its
+  actions also work from the keyboard on the selected entry:
+  - on a note: Open (`Enter`), Rename (`F2`), Delete… (`Delete`);
+  - on a folder: New note here, New folder here, Rename (`F2`), Delete… (`Delete`);
+  - on the empty area: New note and New folder, at the root.
+  - A new note, a new folder and a rename are typed in place, in the tree: `Enter` confirms and
+    `Esc` cancels.
+- **FR-53** **Keyboard in the manager.** While it has the focus, `j` or `↓` goes down, `k` or `↑`
+  goes up, and `Enter` opens the selected note, or opens or closes the selected folder. While a
+  name is being typed, `j` and `k` are letters like any other. `Ctrl+Shift+E` opens the manager
+  with the focus in it.
+- **FR-54** **Search in the manager.** A field at the top of the panel finds notes and folders by
+  name, ignoring case and accents, as it is typed:
+  - the tree keeps only what matches, with the folders that lead to it open and dimmed, and the
+    matching letters marked;
+  - `↓` or `Enter` goes to the first result, where the keys of FR-53 work. `Esc` clears the
+    search and brings the tree back as it was;
+  - `/` puts the caret in the field while the manager has the focus.
+- **FR-50** **Notes and folders move by drag and drop, animated**. It is the only way to move them:
+  there is no "Move to" command:
+  - the entry lifts off the tree and follows the pointer, leaving its place open;
+  - the folder it would go to is highlighted as a whole, its contents included. Over a note,
+    that is the note's folder; over the empty area, the root;
+  - a closed folder opens when the pointer rests on it for 0.6 s;
+  - on drop, the entry slides into its place in the alphabetical order and the others make room
+    for it (0.2 s). `Esc`, or dropping it where it came from, slides it back;
+  - a folder cannot go into itself: its contents dim while it is dragged;
+  - with reduced motion asked for in the system, nothing slides.
+- **FR-51** Moving or renaming a note that is open keeps its tab, with its unsaved changes and its
+  undo history.
+- **FR-52** When moving or renaming meets an entry that already has that name, nothing changes and
+  a dialog over the window says so:
+  - for a note, it offers Cancel and **Replace**. Replacing sends the note that was there to the
+    system's trash.
+  - for a folder, it only informs, with an OK button: folders are never replaced or merged.
+- **FR-24** Deleting asks for confirmation and sends the file to the system's trash.
+  Deleting a folder says how many notes go with it.
+- **FR-25** `Ctrl+Space` opens a note by name, ignoring case and accents. The list of matches is on
+  the left and, on the right, a **preview** of the highlighted note, formatted as in the editor.
+  - The caret stays in the search field. `↓` and `↑` move through the list, and the preview
+    follows; the first match starts highlighted.
+  - `Enter` or a click opens the highlighted note in a tab (FR-28), and `Esc` closes the list.
+- **FR-26** Changes made to the folder outside the app show in the manager by themselves.
+
+## 7. Tabs
+
+They work as in `csview`:
+
+- **FR-27** Each open note is a tab, and a tab shows one note: the MVP has no split view. `Ctrl+T`
+  or the `+` opens an empty tab; `Ctrl+W`, the `×` or the middle button closes one; `Ctrl+Tab`
+  and `Ctrl+Shift+Tab` go through them. Dragging reorders them.
+- **FR-28** **A note is never open in two tabs.** Opening one that already has a tab focuses that
+  tab, as it was left, and opens no other. This holds wherever it is opened from: the manager,
+  "Open a note" or a link in another note.
+- **FR-29** Each tab keeps its own state: undo history, caret, scroll position and zoom.
+
+## 8. Saving
+
+- **FR-30** Saving is **manual**, with `Ctrl+S`. There is no auto-save.
+- **FR-31** A note with unsaved changes shows `●` in its tab and beside its name in the note
+  manager. Both go away when it is saved, or when undo brings it back to what is on disk.
+  A closed folder with such a note inside, at any depth, shows an outlined dot, `○`; opened, it
+  gives way to the dots of what is in it.
+- **FR-55** Closing a tab, or the app, with unsaved changes asks first, as in `csview`:
+  - with one note, "Save the changes?" names it and offers Cancel, Don't save and Save;
+  - with several, it lists them and offers Cancel, Discard all and Save all;
+  - Cancel and `Esc` close nothing. If a save fails, nothing closes and the note stays pending;
+  - saving a new note from here names it as `Ctrl+S` does (FR-32).
+- **FR-32** `Ctrl+N` opens a new note. Its first `Ctrl+S` asks nothing: it saves the note at the
+  root of the notes folder as "Untitled" ("Sem título" in pt-BR), then "Untitled 2",
+  "Untitled 3" and so on, taking the lowest number free. The user renames or moves it from the
+  manager when they want to.
+- **FR-33** Saving writes to a temporary file and swaps it in atomically. If it fails, the file
+  on disk stays intact and the changes stay pending.
+- **FR-34** If an open note changes on disk, a bar offers to reload it. With unsaved changes, it
+  asks whether to reload and lose them or to keep them.
+
+## 9. Zoom
+
+- **FR-35** Zoom with `Ctrl++`, `Ctrl+-`, `Ctrl+0` (100%) and `Ctrl` + mouse wheel, **with no
+  fixed limit in either direction**.
+- **FR-36** The text reflows to the window's width: zooming in never causes sideways scrolling.
+- **FR-37** Zoomed far enough out for more than one column to fit, the note flows into columns
+  side by side, so a whole note can be seen at once.
+
+## 10. Interface
+
+- **FR-38** The window holds only the tab strip, the page and a status line. There is no
+  toolbar. The tab strip has the manager's button on its left and, on its right, help and
+  settings, in that order. Each button's tooltip shows its shortcut.
+- **FR-39** The status line shows the note's folder and name, and its word count. The zoom takes
+  the count's place while it is not 100%.
+- **FR-40** Notes are set in **Literata**, the interface in Inter and shortcuts in JetBrains
+  Mono. All of them are embedded in the binary.
+- **FR-41** Two themes, **Sereno Light** and **Sereno Dark**, with the same palettes as `csview`.
+  The setting also offers "System", which follows the desktop's light or dark preference and
+  is the default.
+- **FR-42** The interface is in en-US or pt-BR. By default it follows the system's language, and
+  uses en-US when that is neither. All its text comes from one translation file per language.
+- **FR-43** Settings (`Ctrl+,`): language, theme and notes folder. Changes apply at once.
+- **FR-44** **Help.** `F1`, or the help button beside the settings, opens a dialog in the format of
+  `csview`'s, which explains the whole app and not only its shortcuts:
+  - on the left, a search field and the subjects, each with its number of entries: Writing, Blocks
+    and tables, Notes and folders, Tabs, Saving, Find and move around, Zoom, Settings and files;
+  - on the right, the subject picked: a sentence that introduces it, then its entries. An entry
+    says what can be done, with a detail under it when it needs one, and how: the keys, the
+    Markdown to type or the mouse gesture, each with its own look. Behavior that has no key, such
+    as what happens to unsaved changes, is an entry too;
+  - the search starts focused. It covers the text and the keys of every subject, ignoring case,
+    accents and spaces, marks what matched and groups the results by subject. Picking a subject
+    clears it;
+  - it describes only what the installed version does. A change that adds or alters something the
+    user can do updates the help in the same change, in both languages;
+  - shortcuts come from a single list in the code, which also feeds `--help` and the tooltips.
+- **FR-45** Settings are kept in `~/.config/notebook/config.toml`, and the state of FR-56 in
+  `~/.local/state/notebook/`, following `XDG_CONFIG_HOME` and `XDG_STATE_HOME`.
+- **FR-56** **The app opens as it was closed.** It brings back:
+  - the tabs, in their order, and the one that was shown;
+  - each tab's scroll position, caret and zoom;
+  - the note manager: open or closed, which folders were open, its scroll and its selection;
+  - the window's size.
+
+  A note deleted or moved outside the app since then just does not come back. The undo history and
+  the changes discarded on closing (FR-55) are not kept. The state is written as it changes, not
+  only on closing, so it survives a crash too.
+- **FR-58** **One window.** Running `notebook`, or opening it from the launcher, while it is already
+  open brings its window to the front and opens no other.
+
+### Shortcuts
+
+| Shortcut                              | Action                          |
+| ------------------------------------- | ------------------------------- |
+| `Ctrl+N`                              | New note                        |
+| `Ctrl+Space`                          | Open a note                     |
+| `Ctrl+Shift+E`                        | Note manager                    |
+| `Ctrl+S`                              | Save                            |
+| `Ctrl+T` / `Ctrl+W`                   | New tab / close tab             |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab             |
+| `Ctrl+B` / `Ctrl+I` / `Alt+U`         | Bold / italic / underline       |
+| `Ctrl+K`                              | Link                            |
+| `/`                                   | Insert a block                  |
+| `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo                     |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V`        | Copy / cut / paste              |
+| `Ctrl+A`                              | Select all                      |
+| `Ctrl+D` / `Ctrl+U`                   | Half a screen down / up         |
+| `Ctrl+F`                              | Find in the note                |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0`        | Zoom in / out / back to 100%    |
+| `Ctrl+,`                              | Settings                        |
+| `F1`                                  | Help                            |
+| `j` / `k` or `↓` / `↑`                | In the manager: down / up       |
+| `Enter`                               | In the manager: open            |
+| `↓` / `↑` and `Enter`                 | In "Open a note": choose / open |
+
+Arrows, `Home`, `End`, `PgUp`, `PgDn`, and the same with `Ctrl` and `Shift`, move and select
+as in any text editor.
+
+## 11. After the MVP: Helix motions
+
+Only moving, selecting and changing tabs follow Helix. The app is not built around modes: the
+mouse, the menus and every shortcut of section 10 work the same in both.
+
+- **FR-46** Two modes, NORMAL and INSERT, with Helix's **selection first** model: a motion or a
+  match selects, and then `d` acts on the selection. In NORMAL the caret is a block; the
+  status line names the mode.
+- **FR-47** The keys are these and no others:
+
+  | Keys               | Action                                                        |
+  | ------------------ | ------------------------------------------------------------- |
+  | `h` `j` `k` `l`    | Left, down, up, right                                         |
+  | `i` / `a` / `o`    | Insert before the selection / after it / on a new line below  |
+  | `gg` / `ge`        | Start of the note / its last line                             |
+  | `gh` / `gl` / `gs` | Start of the line / its end / its first non-blank character   |
+  | `gn` / `gp`        | Next / previous tab                                           |
+  | `d`                | Delete the selection                                          |
+  | `miw` / `maw`      | Select inside / around the word                               |
+  | `mi<char>`         | Select inside the pair `<char>` names, such as `mi(` or `mi"` |
+  | `/`                | Find in the note, as `Ctrl+F` (FR-11)                         |
+  | `Esc`              | Leave INSERT                                                  |
+
+- **FR-48** A letter with no meaning in NORMAL does nothing: it is never typed into the note.
+  `/` opens the menu of blocks (FR-13) only in INSERT.
+- **FR-49** In NORMAL the Markdown marks stay hidden, so the text does not shift as the caret
+  moves over it. In INSERT they show as in FR-04.
+
+## 12. Out of scope
+
+- Any Helix key not listed in FR-47: counts, registers, multiple cursors, macros, `:` commands
+- A source view or a preview mode
+- Auto-save
+- Split view (not in the MVP): each tab is one file
+- Themes other than the two Sereno ones
+- Windows and macOS
+- Sync, accounts and collaboration
+- Images, code blocks and formulas as formatted content (FR-12 keeps them intact)
+
+## 13. Open items
+
+To be decided before the work that needs them:
+
+- [ ] **The editor's library.** The editor is built on an existing library, embedded in the
+      binary (NFR-08). The prototype of M1 chooses it. Candidates, both MIT:
+  - **CodeMirror 6**, the first to try: its document is the Markdown text itself, which suits
+    FR-04 (marks shown at the caret) and FR-12 (files unchanged byte for byte). To prove:
+    editing tables in place (FR-16 to FR-18) and columns when zoomed out (FR-37), which its
+    single-column layout may not allow.
+  - **ProseMirror**: its document is a tree of blocks, which suits tables and columns. To
+    prove: FR-04 and FR-12, since the Markdown is written again from the tree on save.
+
+- [ ] Whether the Helix motions are always on or a setting (section 11)
+- [ ] Icon, following the family's rules: flat, one `<rect>` in `#1f6feb` and one white `<path>`
