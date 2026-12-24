@@ -3,7 +3,17 @@
 What changed in each version of Notebook. `REQUIREMENTS.md` says what Notebook does today;
 this file is the record of how it got there.
 
-## Unreleased
+Versions follow [Semantic Versioning](https://semver.org):
+
+- **Major**: something that worked stops working, or works differently: an option of the command
+  line removed, a shortcut taken away or moved to another key, a note saved differently.
+- **Minor**: something new, with nothing old changed.
+- **Patch**: a fix, and nothing to learn.
+
+Work is recorded under `## Unreleased` as it lands. A release renames that heading to
+`## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
+
+## 1.0.0 — 2026-12-24
 
 - Notebook opens a window, in English or Portuguese, light or dark, following the system.
 - Write a note and see it formatted as you type: headings, quotes, dividers, bold, italic,

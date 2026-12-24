@@ -46,4 +46,4 @@ M12,feature,"Alt+E takes the focus to the note manager, and back",FR-72,done,11d
 M12,feature,"Private notes: lock and unlock, the lock in tabs and in the manager",FR-70,done,fd4f72c
 M12,feature,"Private notes: hidden in the preview, and in the tab until unlock is typed",FR-70,done,fd4f72c
 M12,website,"The site shows what M12 brings: tabs, file icons, keys and private notes","FR-64, FR-65",done,ce4266f
-M13,ci,"Pushing a version tag publishes the release on GitHub, with the text of the changelog and no binaries",NFR-09,done,
+M13,ci,"Pushing a version tag publishes the release on GitHub, with the text of the changelog and no binaries",NFR-09,done,b61376f
