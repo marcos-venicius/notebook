@@ -178,6 +178,19 @@ impl OpenNote {
         self.told = true;
     }
 
+    /// Its file is now at `path`, moved there by Notebook (FR-51).
+    pub fn follow(&mut self, path: PathBuf) {
+        self.path = Some(path);
+    }
+
+    /// Its file is gone and its place is another note's: it is a new note
+    /// again, which only the page has.
+    pub fn lose_file(&mut self) {
+        self.path = None;
+        self.disk = Disk::Gone;
+        self.told = true;
+    }
+
     fn accept(&mut self) {
         if let Disk::Changed(bytes) = std::mem::take(&mut self.disk) {
             self.known = bytes;
@@ -205,7 +218,7 @@ mod tests {
     }
 
     fn open(store: &Memory) -> OpenNote {
-        OpenNote::open(store, path()).unwrap()
+        OpenNote::open(&store, path()).unwrap()
     }
 
     #[test]
@@ -224,7 +237,7 @@ mod tests {
         let mut note = OpenNote::default();
         assert_eq!(note.name(), None);
         assert_eq!(note.saved_text(), Some(""));
-        assert!(!note.look(&Memory::default()), "nothing to look at");
+        assert!(!note.look(&&Memory::default()), "nothing to look at");
         assert_eq!(note.notice(), None);
     }
 
@@ -234,19 +247,19 @@ mod tests {
         let mut note = open(&store);
         assert_eq!(note.saved_text(), Some("# a\nb\n"));
         note.modified = true;
-        note.save(&store, "# a\nc\nd\n".to_owned(), no_path)
+        note.save(&&store, "# a\nc\nd\n".to_owned(), no_path)
             .unwrap();
         assert_eq!(store.get(PATH).unwrap(), b"# a\r\nc\r\nd\r\n");
         assert!(!note.modified);
         assert_eq!(note.saved_text(), Some("# a\nc\nd\n"));
-        assert!(!note.look(&store), "its own save is no news");
+        assert!(!note.look(&&store), "its own save is no news");
     }
 
     #[test]
     fn a_new_note_is_saved_where_it_is_told() {
         let store = Memory::default();
         let mut note = OpenNote::default();
-        note.save(&store, "a".to_owned(), || path().to_owned())
+        note.save(&&store, "a".to_owned(), || path().to_owned())
             .unwrap();
         assert_eq!(store.get(PATH).unwrap(), b"a");
         assert_eq!(note.path(), Some(path()));
@@ -255,9 +268,9 @@ mod tests {
     #[test]
     fn a_file_that_is_not_text_is_not_opened() {
         let store = Memory::with(PATH, b"caf\xe9");
-        let error = OpenNote::open(&store, path()).unwrap_err();
+        let error = OpenNote::open(&&store, path()).unwrap_err();
         assert!(matches!(error, OpenError::NotText));
-        let error = OpenNote::open(&Memory::default(), path()).unwrap_err();
+        let error = OpenNote::open(&&Memory::default(), path()).unwrap_err();
         assert!(
             matches!(error, OpenError::Unreadable(error) if error.kind() == io::ErrorKind::NotFound)
         );
@@ -269,12 +282,12 @@ mod tests {
         let mut note = open(&store);
         note.modified = true;
         store.refuse(true);
-        let error = note.save(&store, "b".to_owned(), no_path).unwrap_err();
+        let error = note.save(&&store, "b".to_owned(), no_path).unwrap_err();
         assert!(matches!(error, SaveError::Unwritable(_)));
         assert!(note.modified);
         assert_eq!(note.saved_text(), Some("a"));
         let mut new = OpenNote::default();
-        new.save(&store, "b".to_owned(), || path().to_owned())
+        new.save(&&store, "b".to_owned(), || path().to_owned())
             .unwrap_err();
         assert_eq!(new.path(), None, "still a new note");
     }
@@ -283,15 +296,15 @@ mod tests {
     fn a_change_on_disk_is_told_once() {
         let store = Memory::with(PATH, b"a");
         let mut note = open(&store);
-        assert!(!note.look(&store));
+        assert!(!note.look(&&store));
         store.put(PATH, b"b");
-        assert!(note.look(&store));
+        assert!(note.look(&&store));
         assert_eq!(note.notice(), Some("changed"));
-        assert!(!note.look(&store), "the same change");
+        assert!(!note.look(&&store), "the same change");
         store.put(PATH, b"c");
-        assert!(note.look(&store), "another one");
+        assert!(note.look(&&store), "another one");
         store.put(PATH, b"a");
-        assert!(note.look(&store));
+        assert!(note.look(&&store));
         assert_eq!(note.notice(), None, "back to what it was");
     }
 
@@ -300,7 +313,7 @@ mod tests {
         let store = Memory::with(PATH, b"a");
         let mut note = open(&store);
         store.refuse(true);
-        assert!(!note.look(&store));
+        assert!(!note.look(&&store));
         assert_eq!(note.notice(), None);
     }
 
@@ -309,7 +322,7 @@ mod tests {
         let store = Memory::with(PATH, b"a");
         let mut note = open(&store);
         store.put(PATH, b"theirs");
-        let error = note.save(&store, "mine".to_owned(), no_path).unwrap_err();
+        let error = note.save(&&store, "mine".to_owned(), no_path).unwrap_err();
         assert!(matches!(error, SaveError::Changed));
         assert_eq!(store.get(PATH).unwrap(), b"theirs");
         assert_eq!(note.notice(), Some("changed"), "and is told of");
@@ -321,13 +334,13 @@ mod tests {
         let mut note = open(&store);
         note.modified = true;
         store.put(PATH, b"b\r\nc\r\n");
-        note.look(&store);
+        note.look(&&store);
         note.reload().unwrap();
         assert_eq!(note.saved_text(), Some("b\nc\n"));
         assert_eq!(note.notice(), None);
         assert!(!note.modified);
-        assert!(!note.look(&store));
-        note.save(&store, "d\n".to_owned(), no_path).unwrap();
+        assert!(!note.look(&&store));
+        note.save(&&store, "d\n".to_owned(), no_path).unwrap();
         assert_eq!(store.get(PATH).unwrap(), b"d\r\n");
     }
 
@@ -337,7 +350,7 @@ mod tests {
         let mut note = open(&store);
         note.modified = true;
         store.put(PATH, b"caf\xe9");
-        note.look(&store);
+        note.look(&&store);
         assert!(matches!(note.reload(), Err(OpenError::NotText)));
         assert_eq!(note.saved_text(), Some("a"));
         assert_eq!(note.notice(), Some("changed"));
@@ -349,12 +362,12 @@ mod tests {
         let store = Memory::with(PATH, b"a\r\n");
         let mut note = open(&store);
         store.put(PATH, b"theirs\n");
-        note.look(&store);
+        note.look(&&store);
         note.keep();
         assert_eq!(note.notice(), None);
         assert_eq!(note.saved_text(), Some("theirs\n"), "what is on disk");
-        assert!(!note.look(&store));
-        note.save(&store, "mine\n".to_owned(), no_path).unwrap();
+        assert!(!note.look(&&store));
+        note.save(&&store, "mine\n".to_owned(), no_path).unwrap();
         assert_eq!(store.get(PATH).unwrap(), b"mine\r\n", "as the note was");
     }
 
@@ -363,10 +376,10 @@ mod tests {
         let store = Memory::with(PATH, b"a");
         let mut note = open(&store);
         store.put(PATH, b"caf\xe9");
-        note.look(&store);
+        note.look(&&store);
         note.keep();
         assert_eq!(note.saved_text(), Some(""));
-        note.save(&store, "a".to_owned(), no_path).unwrap();
+        note.save(&&store, "a".to_owned(), no_path).unwrap();
         assert_eq!(store.get(PATH).unwrap(), b"a");
     }
 
@@ -375,18 +388,18 @@ mod tests {
         let store = Memory::with(PATH, b"a");
         let mut note = open(&store);
         store.remove(PATH);
-        assert!(note.look(&store));
+        assert!(note.look(&&store));
         assert_eq!(note.notice(), Some("gone"));
         assert_eq!(note.saved_text(), None, "the note is only here");
         note.keep();
         assert_eq!(note.notice(), None);
         assert_eq!(note.saved_text(), None, "and still is");
-        assert!(!note.look(&store));
-        note.save(&store, "a".to_owned(), no_path).unwrap();
+        assert!(!note.look(&&store));
+        note.save(&&store, "a".to_owned(), no_path).unwrap();
         assert_eq!(store.get(PATH).unwrap(), b"a");
         assert_eq!(note.saved_text(), Some("a"));
         store.remove(PATH);
-        note.look(&store);
+        note.look(&&store);
         assert_eq!(note.notice(), Some("gone"), "told again");
     }
 
@@ -395,11 +408,36 @@ mod tests {
         let store = Memory::with(PATH, b"a");
         let mut note = open(&store);
         store.remove(PATH);
-        note.look(&store);
+        note.look(&&store);
         store.put(PATH, b"a");
-        assert!(note.look(&store));
+        assert!(note.look(&&store));
         assert_eq!(note.notice(), None);
         assert_eq!(note.saved_text(), Some("a"));
+    }
+
+    #[test]
+    fn a_note_follows_its_file() {
+        let store = Memory::with("/notes/B.md", b"a");
+        let mut note = open(&Memory::with(PATH, b"a"));
+        note.follow("/notes/B.md".into());
+        assert_eq!(note.name().as_deref(), Some("B"));
+        assert!(!note.look(&&store));
+    }
+
+    #[test]
+    fn a_note_that_lost_its_file_is_a_new_one() {
+        let store = Memory::with(PATH, b"a\r\n");
+        let mut note = open(&store);
+        note.modified = true;
+        note.lose_file();
+        assert_eq!(note.name(), None);
+        assert_eq!(note.saved_text(), None, "it is only here");
+        assert_eq!(note.notice(), None);
+        note.save(&&store, "b\n".to_owned(), || "/notes/B.md".into())
+            .unwrap();
+        assert_eq!(store.get("/notes/B.md").unwrap(), b"b\r\n");
+        assert_eq!(store.get(PATH).unwrap(), b"a\r\n");
+        assert_eq!(note.saved_text(), Some("b\n"));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! what happens to their files meanwhile (FR-27 to FR-34, FR-55).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -47,15 +48,24 @@ pub enum Closed {
     Failed(u64, SaveError),
 }
 
+/// What opening a note led to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opened {
+    /// It was open already, in the tab now shown.
+    Already,
+    /// It is in this tab now.
+    In(u64),
+}
+
 /// The open notes, a tab each.
 #[derive(Debug)]
 pub struct Desk<S> {
-    store: S,
+    pub(super) store: S,
     /// Where notes are kept.
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     /// The name of a new note, in the user's language.
     untitled: String,
-    tabs: Tabs<OpenNote>,
+    pub(super) tabs: Tabs<OpenNote>,
     /// What the user was asked about, while there is no answer.
     closing: Option<Closing>,
 }
@@ -72,6 +82,30 @@ impl<S: NoteStore> Desk<S> {
             tabs: Tabs::new(OpenNote::default()),
             closing: None,
         }
+    }
+
+    /// Where notes are kept.
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Takes `folder`, where notes were kept before, and says whether it is
+    /// still there.
+    pub fn return_to(&mut self, folder: PathBuf) -> bool {
+        self.folder = folder;
+        self.store.is_folder(&self.folder)
+    }
+
+    /// Keeps notes in `folder` from now on, and makes it when it is not there.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be made; notes are then kept where they were.
+    pub fn settle_in(&mut self, folder: PathBuf) -> io::Result<()> {
+        self.store.create_folder(&folder)?;
+        self.folder = folder;
+        Ok(())
     }
 
     /// The tabs.
@@ -96,6 +130,42 @@ impl<S: NoteStore> Desk<S> {
         self.tabs.add(OpenNote::default())
     }
 
+    /// Opens the note at `path`, or shows its tab when it is open already, by
+    /// this path or through a link (FR-28). It takes the place of the tab on
+    /// screen when that is a new note with nothing in it.
+    ///
+    /// # Errors
+    ///
+    /// As [`OpenNote::open`].
+    pub fn open(&mut self, path: &Path) -> Result<Opened, OpenError> {
+        let real = self.store.real(path);
+        let same = |open: &Path| open == path || self.store.real(open) == real;
+        let is_it = |tab: &&Tab<OpenNote>| tab.content.path().is_some_and(same);
+        let open = self.tabs.iter().find(is_it).map(Tab::id);
+        if let Some(id) = open {
+            self.tabs.select(id);
+            return Ok(Opened::Already);
+        }
+        let note = OpenNote::open(&self.store, path)?;
+        let shown = self.tabs.active();
+        let id = shown.id();
+        let blank = shown.content.path().is_none() && !shown.content.modified;
+        match self.tabs.get_mut(id).filter(|_| blank) {
+            Some(shown) => {
+                *shown = note;
+                Ok(Opened::In(id))
+            }
+            None => Ok(Opened::In(self.tabs.add(note))),
+        }
+    }
+
+    /// Whether `path` is of a note or folder already. The file of an open note
+    /// is taken even when it is gone: saved again, it would be in two tabs
+    /// (FR-28).
+    pub(super) fn is_taken(&self, path: &Path) -> bool {
+        self.store.exists(path) || self.files().contains(path)
+    }
+
     /// Saves `text` as the note in tab `id`. A new note goes to the root of
     /// the notes folder, under the first name free (FR-32).
     ///
@@ -103,14 +173,11 @@ impl<S: NoteStore> Desk<S> {
     ///
     /// As [`OpenNote::save`]. A tab that is not there saves nothing.
     pub fn save(&mut self, id: u64, text: String) -> Result<(), SaveError> {
-        // The file of an open note is taken even when it is gone: saved
-        // again, it would be in two tabs (FR-28).
-        let open = self.files();
         let in_folder = |name: &str| self.folder.join(format!("{name}.{EXTENSION}"));
-        let taken = |path: &Path| self.store.exists(path) || open.contains(path);
-        let path = || in_folder(&first_free(&self.untitled, |name| taken(&in_folder(name))));
+        let free = first_free(&self.untitled, |name| self.is_taken(&in_folder(name)));
+        let path = in_folder(&free);
         match self.tabs.get_mut(id) {
-            Some(note) => note.save(&self.store, text, path),
+            Some(note) => note.save(&self.store, text, || path),
             None => Ok(()),
         }
     }
@@ -273,6 +340,61 @@ mod tests {
         desk.reload(1).unwrap();
         assert_eq!(desk.tabs().get(1).unwrap().saved_text(), Some("x"));
         desk.reload(9).unwrap();
+    }
+
+    #[test]
+    fn an_open_note_is_shown_and_not_opened_again() {
+        let store = Memory::with("/notes/a.md", b"a");
+        store.put("/notes/b.md", b"b");
+        store.link("/notes/link.md", "/notes/a.md");
+        let mut desk = desk(&store);
+        let mut open = |path: &str| desk.open(Path::new(path)).unwrap();
+        assert_eq!(
+            open("/notes/a.md"),
+            Opened::In(1),
+            "in place of the new note"
+        );
+        assert_eq!(open("/notes/b.md"), Opened::In(2));
+        assert_eq!(open("/notes/a.md"), Opened::Already);
+        assert_eq!(desk.tabs().active().id(), 1);
+        desk.tabs_mut().select(2);
+        assert_eq!(
+            desk.open(Path::new("/notes/link.md")).unwrap(),
+            Opened::Already
+        );
+        assert_eq!(desk.tabs().active().id(), 1, "the same file");
+        store.remove("/notes/b.md");
+        assert_eq!(
+            desk.open(Path::new("/notes/b.md")).unwrap(),
+            Opened::Already
+        );
+        assert_eq!(names(&desk), ["a", "b"]);
+    }
+
+    #[test]
+    fn only_a_new_note_with_nothing_in_it_gives_its_place() {
+        let store = Memory::with("/notes/a.md", b"a");
+        let mut desk = desk(&store);
+        desk.tabs_mut().get_mut(1).unwrap().modified = true;
+        assert_eq!(desk.open(Path::new("/notes/a.md")).unwrap(), Opened::In(2));
+        desk.add();
+        desk.open(Path::new("/notes/none.md")).unwrap_err();
+        assert_eq!(names(&desk), ["Untitled", "a", "Untitled"], "as it was");
+    }
+
+    #[test]
+    fn notes_go_to_the_folder_chosen() {
+        let store = Memory::default();
+        let mut desk = desk(&store);
+        store.refuse(true);
+        desk.settle_in("/other".into()).unwrap_err();
+        assert_eq!(desk.folder(), Path::new("/notes"));
+        store.refuse(false);
+        desk.settle_in("/other".into()).unwrap();
+        assert!((&store).is_folder(Path::new("/other")));
+        desk.save(1, "a".to_owned()).unwrap();
+        assert_eq!(desk.folder(), Path::new("/other"));
+        assert_eq!(store.get("/other/Untitled.md").unwrap(), b"a");
     }
 
     /// Three new notes, the first and the last with unsaved changes.

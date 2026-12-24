@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { EditorState } from "../vendor/codemirror.js";
 import { DEEPEST, lookOf } from "./look.js";
 import { note } from "./support.test.js";
 
@@ -34,6 +35,12 @@ test("a heading's marks show in the margin with the caret in it", () => {
   ]);
   assert.deepEqual(away("## T  ##").slice(1), ["hide 0-3", "hide 4-8"]);
   assert.deepEqual(away("# #"), ["line 0 heading heading-1", "hide 0-2", "hide 2-3"]);
+});
+
+test("a note only to be read shows no marks", () => {
+  const state = note("|# **a**", EditorState.readOnly.of(true));
+  const kinds = lookOf(state, [{ from: 0, to: state.doc.length }]).map(({ name }) => name);
+  assert.ok(!kinds.includes("mark") && !kinds.includes("mark margin"));
 });
 
 test("a heading underlined with = or -", () => {

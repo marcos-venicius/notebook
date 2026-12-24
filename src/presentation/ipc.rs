@@ -15,6 +15,55 @@ pub enum Message {
         /// The address.
         address: String,
     },
+    /// Keep the notes in this folder, as the user wrote it (FR-21).
+    UseFolder {
+        /// The folder.
+        folder: String,
+    },
+    /// Open a note, by its path from the notes folder.
+    OpenNote {
+        /// Its path.
+        path: String,
+    },
+    /// Give the text of a note, to be shown without opening it (FR-25).
+    Preview {
+        /// Its path.
+        path: String,
+    },
+    /// Make a note or a folder.
+    Create {
+        /// The folder it goes in; the notes folder when empty.
+        parent: String,
+        /// Its name, as typed.
+        name: String,
+        /// Whether it is a folder.
+        folder: bool,
+    },
+    /// Give a note or a folder another name.
+    Rename {
+        /// Its path.
+        path: String,
+        /// The name, as typed.
+        name: String,
+        /// Whether a note with that name may be replaced (FR-52).
+        #[serde(default)]
+        replace: bool,
+    },
+    /// Move a note or a folder.
+    Move {
+        /// Its path.
+        path: String,
+        /// The folder it goes to; the notes folder when empty.
+        parent: String,
+        /// Whether a note with its name there may be replaced (FR-52).
+        #[serde(default)]
+        replace: bool,
+    },
+    /// Send a note or a folder to the trash.
+    Delete {
+        /// Its path.
+        path: String,
+    },
     /// Open a new note in a new tab.
     NewTab,
     /// Show a tab.
@@ -86,6 +135,74 @@ pub fn decode(body: &str) -> Option<Message> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    /// Ask where to keep the notes, proposing this folder (FR-21).
+    Welcome {
+        /// The folder, as the user would write it.
+        folder: String,
+    },
+    /// The folder cannot be used.
+    NoFolder {
+        /// Why, or none when it does not say the whole way to it.
+        reason: Option<String>,
+    },
+    /// What the notes folder holds (FR-22).
+    Tree {
+        /// The folder, as the user would write it.
+        folder: String,
+        /// Every note and folder in it.
+        entries: Vec<EntryView>,
+    },
+    /// A note was opened in a tab, with this text.
+    Opened {
+        /// The tab.
+        id: u64,
+        /// The text.
+        text: String,
+    },
+    /// A note was not opened.
+    NotOpened {
+        /// Its path.
+        path: String,
+        /// Why, or none when it is not text.
+        reason: Option<String>,
+    },
+    /// The text of a note, asked for with [`Message::Preview`].
+    Preview {
+        /// Its path.
+        path: String,
+        /// The text, or none when it cannot be shown.
+        text: Option<String>,
+    },
+    /// A note or folder was made here.
+    Created {
+        /// Its path.
+        path: String,
+    },
+    /// A note or folder is elsewhere now, by another name or in another
+    /// folder. Told before the tree that shows it there.
+    Moved {
+        /// Where it was.
+        from: String,
+        /// Where it is; the same when there was nothing to do.
+        to: String,
+    },
+    /// Something has that name there already (FR-52).
+    Taken {
+        /// The name.
+        name: String,
+        /// Whether a folder is involved, which is never replaced.
+        folder: bool,
+    },
+    /// The name typed cannot be used: "empty", "hidden" or "slash".
+    BadName {
+        /// Why.
+        why: &'static str,
+    },
+    /// The disk refused what was asked of the manager.
+    Refused {
+        /// Why.
+        reason: String,
+    },
     /// The tabs, in order.
     Tabs {
         /// The id of the one on screen.
@@ -132,6 +249,19 @@ pub enum Reply {
     },
 }
 
+/// A note or a folder, as the manager shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntryView {
+    /// Its path from the notes folder.
+    pub path: String,
+    /// Its name; a note's has no extension.
+    pub name: String,
+    /// Whether it is a folder.
+    pub folder: bool,
+    /// Whether it is a folder with something in it that does not show.
+    pub others: bool,
+}
+
 /// A tab, as the strip shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TabView {
@@ -139,6 +269,8 @@ pub struct TabView {
     pub id: u64,
     /// The note's name.
     pub name: String,
+    /// The note's path from the notes folder; none for a new note.
+    pub path: Option<String>,
     /// Whether it has unsaved changes.
     pub modified: bool,
     /// What there is to tell of its file: "changed" or "gone" (FR-34).
@@ -184,6 +316,26 @@ mod tests {
                     id: 1,
                     text: "a".to_owned()
                 }]
+            })
+        );
+    }
+
+    #[test]
+    fn a_note_is_replaced_only_when_the_message_says_so() {
+        assert_eq!(
+            decode(r#"{"type":"move","path":"a.md","parent":""}"#),
+            Some(Message::Move {
+                path: "a.md".to_owned(),
+                parent: String::new(),
+                replace: false,
+            })
+        );
+        assert_eq!(
+            decode(r#"{"type":"rename","path":"a.md","name":"b","replace":true}"#),
+            Some(Message::Rename {
+                path: "a.md".to_owned(),
+                name: "b".to_owned(),
+                replace: true,
             })
         );
     }

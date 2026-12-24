@@ -366,6 +366,384 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Under the tab strip: the manager, when it is open, and the page. */
+#desk {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hint {
+  overflow: hidden;
+  color: var(--soft);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The note manager (FR-22). */
+#manager {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 280px;
+  border-right: 1px solid var(--edge);
+  background: var(--line);
+}
+
+#manager header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 46px;
+  padding: 4px 10px 0 18px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+#manager-root {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#manager .search {
+  position: relative;
+  flex: none;
+  margin: 0 12px 8px;
+}
+
+.search-icon {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+input[type="text"] {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  outline: none;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+input[type="text"]:focus {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+input::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+
+#manager-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 30px;
+}
+
+#manager-none {
+  margin: 0;
+  padding: 4px 18px;
+  color: var(--dim);
+}
+
+/* Each row is put in its place by dom/manager.js, so that it can slide to
+   another one; it knows their height, 30px with the gap. */
+#tree {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px;
+  overflow: hidden auto;
+  outline: none;
+}
+
+#rows {
+  position: relative;
+  min-height: 100%;
+}
+
+.row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding-right: 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+
+.row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row.folder {
+  font-weight: 500;
+}
+
+.row.dim {
+  color: var(--dim);
+}
+
+.row:hover,
+.row.active {
+  background: var(--strong);
+}
+
+/* What the keys act on, only while they do: with the focus in the tree, or in
+   the menu or dialog opened from it. */
+#tree:focus .row[aria-selected="true"],
+body:has(#menu:not([hidden])) .row[aria-selected="true"],
+body:has(#ask:not([hidden])) .row[aria-selected="true"] {
+  background: var(--selection);
+}
+
+.row b,
+#opener-list b {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  visibility: hidden;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Nothing slides when the system asks for less motion (FR-50). */
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform 0.15s;
+  }
+
+  .sliding .row {
+    transition:
+      top 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  #tree-zone {
+    transition:
+      top 0.15s,
+      height 0.15s,
+      opacity 0.12s;
+  }
+}
+
+.row.folder .chevron {
+  visibility: visible;
+}
+
+.row.open .chevron {
+  transform: rotate(90deg);
+}
+
+/* Unsaved changes in the note, or in a note of a closed folder (FR-31). */
+.unsaved {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+
+.unsaved.dot {
+  background: var(--accent);
+}
+
+/* Lifted off the tree while dragged, following the pointer by a transform. */
+.row.lifted {
+  position: fixed;
+  right: auto;
+  z-index: 10;
+  border-color: var(--edge);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  transition: none;
+}
+
+.row.landing {
+  z-index: 2;
+  background: var(--bg);
+}
+
+.row.kin {
+  opacity: 0.4;
+}
+
+/* Where what is dragged would go: the folder with all that is in it. */
+#tree-zone {
+  position: absolute;
+  right: -2px;
+  left: -2px;
+  border-radius: 7px;
+  background: var(--selection);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  opacity: 0;
+}
+
+#tree-zone.on {
+  opacity: 1;
+}
+
+/* A name being typed, in place (FR-23). */
+.row.new,
+.row.renaming {
+  z-index: 3;
+  background: none;
+}
+
+.row.renaming .name,
+.row.renaming .unsaved {
+  display: none;
+}
+
+.naming {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin-right: -10px;
+  margin-left: -8px;
+}
+
+/* It has no chevron to stand after. */
+.row.new .naming {
+  margin-left: 10px;
+}
+
+.naming input {
+  width: 100%;
+  height: 28px;
+  padding: 0 7px;
+}
+
+.naming p {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-weight: 400;
+}
+
+#menu {
+  position: fixed;
+  z-index: 15;
+  width: 230px;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  outline: none;
+  background: none;
+}
+
+.menu-item:focus {
+  background: var(--strong);
+}
+
+#menu hr {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+
+/* The first run (FR-21): nothing else is there yet. */
+.welcoming > :not(#welcome) {
+  display: none;
+}
+
+#welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+}
+
+#welcome h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+}
+
+#welcome label {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+#welcome input {
+  flex: 1;
+  height: 40px;
+  padding: 0 12px;
+  border-color: var(--dim);
+  font-size: 14px;
+}
+
+#welcome .primary {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+#welcome-error {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--warning);
+}
+
 /* What there is to say of the note on screen: it changed on disk (FR-34), or
    something failed. */
 #bar {
@@ -396,6 +774,10 @@ button:focus-visible {
 
 #bar[hidden],
 #bar-close[hidden],
+#manager[hidden],
+#menu[hidden],
+#welcome[hidden],
+.unsaved[hidden],
 .modal[hidden] {
   display: none;
 }
@@ -449,9 +831,84 @@ button:focus-visible {
   padding: 0 16px;
 }
 
+/* Opening a note by name (FR-25). */
+#opener .dialog {
+  display: grid;
+  grid-template-rows: 50px 1fr;
+  grid-template-columns: 370px 1fr;
+  width: min(880px, calc(100vw - 32px));
+  height: min(480px, calc(100vh - 32px));
+  padding: 0;
+  overflow: hidden;
+}
+
+#opener header {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--edge);
+}
+
+#opener-search[type="text"] {
+  flex: 1;
+  height: 100%;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 15px;
+}
+
+#opener-found {
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden auto;
+  border-right: 1px solid var(--edge);
+}
+
+#opener-list .found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 5px;
+}
+
+#opener-list .found:hover {
+  background: var(--line);
+}
+
+#opener-list .found[aria-selected="true"] {
+  background: var(--selection);
+}
+
+#opener-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#opener-list .hint {
+  flex: none;
+  max-width: 45%;
+}
+
+#opener-none {
+  padding: 6px 10px;
+}
+
+#opener-unread {
+  grid-row: 2;
+  grid-column: 2;
+  padding: 24px 28px;
+}
+
 /* The note. The library styles its own parts; what is under #note here wins
    over it. Sizes are in em, so that the zoom only has to change one. */
-#note {
+#note,
+#preview {
   flex: 1;
   min-height: 0;
   font-family: var(--serif);
@@ -459,18 +916,25 @@ button:focus-visible {
   line-height: 1.62;
 }
 
-#note .cm-editor {
+#preview {
+  grid-row: 2;
+  grid-column: 2;
+  min-width: 0;
+  font-size: 14px;
+}
+
+:is(#note, #preview) .cm-editor {
   height: 100%;
   outline: none;
 }
 
-#note .cm-scroller {
+:is(#note, #preview) .cm-scroller {
   overflow-x: hidden;
   font-family: inherit;
   line-height: inherit;
 }
 
-#note .cm-content {
+:is(#note, #preview) .cm-content {
   /* Not a flex-basis: the library sets one, from what it measured while the
      window was still hidden. */
   flex-grow: 1;
@@ -481,69 +945,73 @@ button:focus-visible {
   padding: 2.5em 2.2em 50vh;
 }
 
-#note .cm-line {
+#preview .cm-content {
+  padding: 24px 28px;
+}
+
+:is(#note, #preview) .cm-line {
   position: relative;
   padding: 0;
 }
 
-#note .cm-cursor {
+:is(#note, #preview) .cm-cursor {
   margin-left: -1px;
   border-left: 2px solid var(--accent);
 }
 
-#note .cm-selectionBackground {
+:is(#note, #preview) .cm-selectionBackground {
   background: var(--selection);
 }
 
-#note .heading {
+:is(#note, #preview) .heading {
   font-weight: 600;
   line-height: 1.3;
 }
 
-#note .heading-1 {
+:is(#note, #preview) .heading-1 {
   font-size: 2em;
   letter-spacing: -0.012em;
 }
 
-#note .heading-2 {
+:is(#note, #preview) .heading-2 {
   padding-top: 0.45em;
   font-size: 1.3em;
 }
 
-#note .heading-3 {
+:is(#note, #preview) .heading-3 {
   padding-top: 0.4em;
   font-size: 1.12em;
 }
 
-#note .strong {
+:is(#note, #preview) .strong {
   font-weight: 700;
 }
 
-#note .emphasis {
+:is(#note, #preview) .emphasis {
   font-style: italic;
 }
 
-#note .underline {
+:is(#note, #preview) .underline {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
 
-#note .link {
+:is(#note, #preview) .link {
   color: var(--accent);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
 
-#note .mark {
+:is(#note, #preview) .mark {
   color: var(--dim);
   font-style: normal;
   font-weight: 400;
 }
 
 /* A heading's marks, beside it, so that it does not move (FR-04). */
-#note .margin {
+:is(#note, #preview) .margin {
   position: absolute;
   right: 100%;
   font-size: 0.7em;
@@ -551,13 +1019,13 @@ button:focus-visible {
   white-space: pre;
 }
 
-#note .quote {
+:is(#note, #preview) .quote {
   padding-left: 1.5em;
   color: var(--soft);
   font-style: italic;
 }
 
-#note .quote-start::before {
+:is(#note, #preview) .quote-start::before {
   position: absolute;
   top: -0.08em;
   left: 0.05em;
@@ -570,60 +1038,60 @@ button:focus-visible {
 
 /* An item's text hangs from its bullet, number or checkbox, which sits in the
    padding of its line. */
-#note .item {
+:is(#note, #preview) .item {
   padding-left: calc(1.6em * (var(--depth) + 1));
 }
 
-#note .depth-0 {
+:is(#note, #preview) .depth-0 {
   --depth: 0;
 }
 
-#note .depth-1 {
+:is(#note, #preview) .depth-1 {
   --depth: 1;
 }
 
-#note .depth-2 {
+:is(#note, #preview) .depth-2 {
   --depth: 2;
 }
 
-#note .depth-3 {
+:is(#note, #preview) .depth-3 {
   --depth: 3;
 }
 
-#note .depth-4 {
+:is(#note, #preview) .depth-4 {
   --depth: 4;
 }
 
-#note .depth-5 {
+:is(#note, #preview) .depth-5 {
   --depth: 5;
 }
 
-#note .depth-6 {
+:is(#note, #preview) .depth-6 {
   --depth: 6;
 }
 
-#note .depth-7 {
+:is(#note, #preview) .depth-7 {
   --depth: 7;
 }
 
-#note .depth-8 {
+:is(#note, #preview) .depth-8 {
   --depth: 8;
 }
 
-#note .bullet,
-#note .check {
+:is(#note, #preview) .bullet,
+:is(#note, #preview) .check {
   display: inline-block;
   width: 1.6em;
   margin-left: -1.6em;
 }
 
-#note .bullet::before {
+:is(#note, #preview) .bullet::before {
   padding-left: 0.55em;
   color: var(--dim);
   content: "\2022";
 }
 
-#note .number {
+:is(#note, #preview) .number {
   display: inline-block;
   min-width: 1.6em;
   margin-left: -1.6em;
@@ -631,7 +1099,7 @@ button:focus-visible {
   white-space: pre;
 }
 
-#note .check::before {
+:is(#note, #preview) .check::before {
   display: inline-block;
   width: 0.95em;
   height: 0.95em;
@@ -643,12 +1111,12 @@ button:focus-visible {
   vertical-align: -0.13em;
 }
 
-#note .check[aria-checked="true"]::before {
+:is(#note, #preview) .check[aria-checked="true"]::before {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-#note .check[aria-checked="true"]::after {
+:is(#note, #preview) .check[aria-checked="true"]::after {
   position: absolute;
   width: 0.24em;
   height: 0.5em;
@@ -660,11 +1128,11 @@ button:focus-visible {
   transform: rotate(42deg);
 }
 
-#note .done {
+:is(#note, #preview) .done {
   color: var(--dim);
 }
 
-#note .rule {
+:is(#note, #preview) .rule {
   display: inline-block;
   width: 100%;
   height: 1px;

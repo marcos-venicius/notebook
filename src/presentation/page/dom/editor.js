@@ -45,7 +45,7 @@ class Sign extends WidgetType {
       sign.ariaChecked = String(this.on);
       sign.addEventListener("mousedown", (event) => {
         event.preventDefault();
-        if (event.button === 0) {
+        if (event.button === 0 && !view.state.readOnly) {
           const change = toggleTask(view.state, view.posAtDOM(sign));
           if (change) {
             view.dispatch(change);
@@ -131,6 +131,16 @@ const ownKeys = KEYS.map(({ key, change, pass = false }) => ({
   },
 }));
 
+/** What any note is drawn with, to be written or only read. */
+const drawing = (styleNonce) => [
+  // Any `\r` in the text stays there (FR-12).
+  EditorState.lineSeparator.of("\n"),
+  EditorView.lineWrapping,
+  EditorView.cspNonce.of(styleNonce),
+  noteLanguage,
+  look,
+];
+
 /** Moves the page and the caret half a screen, together (FR-57). */
 function halfScreen(forward) {
   return (view) => {
@@ -173,56 +183,69 @@ export class Editor {
     this.onModified = onModified;
     this.notes = new Map();
     this.shown = null;
-    this.blank = EditorState.create({
-      extensions: [
-        // Any `\r` in the text stays there (FR-12).
-        EditorState.lineSeparator.of("\n"),
-        history(),
-        drawSelection(),
-        EditorView.lineWrapping,
-        EditorView.cspNonce.of(styleNonce),
-        EditorView.contentAttributes.of({ "aria-label": label }),
-        noteLanguage,
-        look,
-        renumbering,
-        caretBounds,
-        Prec.high(keymap.of(keys)),
-        keymap.of(standardKeymap),
-        EditorView.inputHandler.of((view, from, to, inserted) => {
-          const change = typed(view.state, from, to, inserted);
-          if (change) {
-            view.dispatch(change, { scrollIntoView: true });
+    this.extensions = [
+      drawing(styleNonce),
+      history(),
+      drawSelection(),
+      EditorView.contentAttributes.of({ "aria-label": label }),
+      renumbering,
+      caretBounds,
+      Prec.high(keymap.of(keys)),
+      keymap.of(standardKeymap),
+      EditorView.inputHandler.of((view, from, to, inserted) => {
+        const change = typed(view.state, from, to, inserted);
+        if (change) {
+          view.dispatch(change, { scrollIntoView: true });
+        }
+        return Boolean(change);
+      }),
+      EditorView.domEventHandlers({
+        mousedown(event, view) {
+          const pos = event.ctrlKey && event.button === 0 ? view.posAtCoords(event) : null;
+          const address = pos === null ? null : linkAt(view.state, pos);
+          if (address === null) {
+            return false;
           }
-          return Boolean(change);
-        }),
-        EditorView.domEventHandlers({
-          mousedown(event, view) {
-            const pos = event.ctrlKey && event.button === 0 ? view.posAtCoords(event) : null;
-            const address = pos === null ? null : linkAt(view.state, pos);
-            if (address === null) {
-              return false;
-            }
-            event.preventDefault();
-            openLink(address);
-            return true;
-          },
-        }),
-        EditorView.updateListener.of(({ docChanged, state }) => {
-          const note = this.notes.get(this.shown);
-          if (note) {
-            note.state = state;
-            if (docChanged) {
-              this.compare(this.shown);
-            }
+          event.preventDefault();
+          openLink(address);
+          return true;
+        },
+      }),
+      EditorView.updateListener.of(({ docChanged, state }) => {
+        const note = this.notes.get(this.shown);
+        if (note) {
+          note.state = state;
+          if (docChanged) {
+            this.compare(this.shown);
           }
-        }),
-      ],
-    });
+        }
+      }),
+    ];
+    this.blank = this.stateOf("");
     this.view = new EditorView({ parent, state: this.blank });
   }
 
   focus() {
     this.view.focus();
+  }
+
+  /** A note holding `text`, with nothing to undo. */
+  stateOf(text) {
+    return EditorState.create({ doc: text, extensions: this.extensions });
+  }
+
+  /** The note of tab `id` is now `text`, from the disk, as if never seen before. */
+  open(id, text) {
+    const state = this.stateOf(text);
+    this.notes.set(id, { state, scroll: null, saved: state.doc, sent: [], modified: false });
+    if (id === this.shown) {
+      this.view.setState(state);
+    }
+  }
+
+  /** The text of the note of tab `id`. */
+  textOf(id) {
+    return this.notes.get(id).state.sliceDoc();
   }
 
   /** Shows the note of tab `id`, a new one when it was never seen. */
@@ -317,5 +340,26 @@ export class Editor {
       note.modified = modified;
       this.onModified(id, modified);
     }
+  }
+}
+
+/** A note only to be read, with none of its marks showing (FR-25). */
+export class Preview {
+  /**
+   * @param {HTMLElement} parent where it goes
+   * @param {string} styleNonce as in {@link Editor}
+   */
+  constructor(parent, styleNonce) {
+    this.extensions = [
+      drawing(styleNonce),
+      EditorState.readOnly.of(true),
+      EditorView.editable.of(false),
+    ];
+    this.view = new EditorView({ parent, extensions: this.extensions });
+  }
+
+  show(text) {
+    this.view.setState(EditorState.create({ doc: text, extensions: this.extensions }));
+    this.view.scrollDOM.scrollTop = 0;
   }
 }

@@ -105,6 +105,7 @@ fn used_keys() -> BTreeSet<String> {
         "t(\"",
         "data-i18n=\"",
         "data-i18n-label=\"",
+        "data-i18n-placeholder=\"",
     ];
     for file in sources {
         let text = fs::read_to_string(&file).unwrap();

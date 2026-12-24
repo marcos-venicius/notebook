@@ -64,7 +64,8 @@ What is still to be decided is in section 13.
 - **FR-07** Clicking a task's checkbox checks or unchecks it. A checked task shows dimmed.
 - **FR-08** `Ctrl+click` on a link opens it: a web address in the browser, another note in a
   tab. A plain click places the caret. Only `http`, `https` and `mailto` addresses leave
-  Notebook; any other opens nothing.
+  Notebook. Of the rest, only a path to a `.md` file inside the notes folder opens, read from the
+  folder of the note the link is in, with any `#part` at its end left out; any other opens nothing.
 - **FR-09** `Enter` in a list starts the next item, and in an empty item leaves the list. `Tab`
   and `Shift+Tab` indent and outdent an item, with everything inside it, and do nothing outside a
   list. `Enter` in an empty item inside another goes out one level. Numbered lists renumber
@@ -111,9 +112,14 @@ What is still to be decided is in section 13.
 - **FR-21** The first run asks where to keep the notes, proposing `~/Notas` in pt-BR and
   `~/Notes` in en-US, and creates the folder when it does not exist. The settings can change
   it later.
+  - The folder is written whole, from `/` or `~`. When it cannot be used, or the choice cannot be
+    kept, the screen says why and asks again.
+  - When the folder chosen before is not there at the start, it asks again, proposing that one.
 - **FR-22** The **note manager** is a panel on the left, opened and closed with `Ctrl+Shift+E`
   or the button at the start of the tab strip. It shows folders and notes, without the `.md`,
   so the system's file explorer is never needed.
+  - Hidden files and folders, and files that are not `.md`, do not show. A link to a folder shows as
+    a folder, unless it leads back to one it is in.
 - **FR-23** Folders come first, then notes, each by name; there is no manual order. A click on a
   note opens it, a click on a folder opens or closes it. A right click opens a menu, and its
   actions also work from the keyboard on the selected entry:
@@ -121,11 +127,15 @@ What is still to be decided is in section 13.
   - on a folder: New note here, New folder here, Rename (`F2`), Delete… (`Delete`);
   - on the empty area: New note and New folder, at the root.
   - A new note, a new folder and a rename are typed in place, in the tree: `Enter` confirms and
-    `Esc` cancels.
+    `Esc`, or a click elsewhere, cancels. A new note opens, empty, as soon as it is named.
+  - A name may be typed with or without the `.md`. One that is empty, starts with a dot, has a `/`,
+    or, for something new, is taken, is refused with the reason under the field.
+  - The two buttons at the top of the panel make a new note and a new folder at the root.
 - **FR-53** **Keyboard in the manager.** While it has the focus, `j` or `↓` goes down, `k` or `↑`
   goes up, and `Enter` opens the selected note, or opens or closes the selected folder. While a
   name is being typed, `j` and `k` are letters like any other. `Ctrl+Shift+E` opens the manager
-  with the focus in it.
+  with the focus in it, on the note on screen. `Shift+F10` or the menu key opens the menu of the
+  selected entry, and `Esc` goes back to the note.
 - **FR-54** **Search in the manager.** A field at the top of the panel finds notes and folders by
   name, ignoring case and accents, as it is typed:
   - the tree keeps only what matches, with the folders that lead to it open and dimmed, and the
@@ -139,6 +149,7 @@ What is still to be decided is in section 13.
   - the folder it would go to is highlighted as a whole, its contents included. Over a note,
     that is the note's folder; over the empty area, the root;
   - a closed folder opens when the pointer rests on it for 0.6 s;
+  - near the top or the bottom of the panel, the tree scrolls;
   - on drop, the entry slides into its place in the alphabetical order and the others make room
     for it (0.2 s). `Esc`, or dropping it where it came from, slides it back;
   - a folder cannot go into itself: its contents dim while it is dragged;
@@ -148,15 +159,21 @@ What is still to be decided is in section 13.
 - **FR-52** When moving or renaming meets an entry that already has that name, nothing changes and
   a dialog over the window says so:
   - for a note, it offers Cancel and **Replace**. Replacing sends the note that was there to the
-    system's trash.
+    system's trash. If that note was open, its tab closes, or stays as a new note when it had
+    unsaved changes.
   - for a folder, it only informs, with an OK button: folders are never replaced or merged.
 - **FR-24** Deleting asks for confirmation and sends the file to the system's trash.
-  Deleting a folder says how many notes go with it.
+  Deleting a folder says how many notes go with it, and when it also holds files that the manager
+  does not show. The tab of a deleted note closes, unless it has unsaved changes: it then stays, as
+  when the file is gone (FR-34).
 - **FR-25** `Ctrl+Space` opens a note by name, ignoring case and accents. The list of matches is on
   the left and, on the right, a **preview** of the highlighted note, formatted as in the editor.
   - The caret stays in the search field. `↓` and `↑` move through the list, and the preview
     follows; the first match starts highlighted.
   - `Enter` or a click opens the highlighted note in a tab (FR-28), and `Esc` closes the list.
+  - Names that start with what was typed come first, then those with a word that does, then the
+    rest, each group by name. With nothing typed, every note is listed. At most 200 are drawn.
+  - The preview of an open note shows it as it is in its tab, unsaved changes included.
 - **FR-26** Changes made to the folder outside the app show in the manager by themselves.
 
 ## 7. Tabs
@@ -169,7 +186,8 @@ They work as in `csview`:
   either end. Dragging reorders them. Closing the last tab leaves a new note in its place.
 - **FR-28** **A note is never open in two tabs.** Opening one that already has a tab focuses that
   tab, as it was left, and opens no other. This holds wherever it is opened from: the manager,
-  "Open a note" or a link in another note.
+  "Open a note" or a link in another note. A symbolic link and the file it leads to are the same
+  note. A note opened from a tab that holds a new, empty note takes that tab's place.
 - **FR-29** Each tab keeps its own state: undo history, caret, scroll position and zoom.
 
 ## 8. Saving
@@ -203,6 +221,7 @@ They work as in `csview`:
   - Undo brings back what the note had before reloading. What is on disk is not loaded when it is
     not UTF-8 text.
   - If the file is gone, the bar says so, the note counts as unsaved and saving writes it again.
+  - A change to the file that a symbolic link leads to is noticed when the window gets the focus.
   - Each change is told once. A file written again with the same bytes has not changed.
 
 ## 9. Zoom

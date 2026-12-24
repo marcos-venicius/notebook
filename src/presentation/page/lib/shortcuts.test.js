@@ -23,6 +23,12 @@ test("the shortcuts of tabs and saving", () => {
   assert.equal(press("Ctrl+Shift+Tab"), "previous");
 });
 
+test("the shortcuts of the manager and of opening a note", () => {
+  assert.equal(press("Ctrl+ "), "open");
+  assert.equal(press("Ctrl+Shift+E"), "manager");
+  assert.equal(press("Ctrl+e"), undefined);
+});
+
 test("Caps Lock changes nothing", () => {
   assert.equal(press("Ctrl+S"), "save");
 });

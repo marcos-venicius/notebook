@@ -26,11 +26,17 @@ const TEMPLATE: &str = include_str!("page/index.html");
 /// Every asset: its path, its content type and its bytes.
 const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/app.js", JS, include_bytes!("page/dom/app.js")),
+    ("/dom/ask.js", JS, include_bytes!("page/dom/ask.js")),
     ("/dom/bar.js", JS, include_bytes!("page/dom/bar.js")),
     ("/dom/closing.js", JS, include_bytes!("page/dom/closing.js")),
     ("/dom/editor.js", JS, include_bytes!("page/dom/editor.js")),
+    ("/dom/manager.js", JS, include_bytes!("page/dom/manager.js")),
+    ("/dom/marked.js", JS, include_bytes!("page/dom/marked.js")),
+    ("/dom/menu.js", JS, include_bytes!("page/dom/menu.js")),
     ("/dom/modal.js", JS, include_bytes!("page/dom/modal.js")),
+    ("/dom/opener.js", JS, include_bytes!("page/dom/opener.js")),
     ("/dom/tabs.js", JS, include_bytes!("page/dom/tabs.js")),
+    ("/dom/welcome.js", JS, include_bytes!("page/dom/welcome.js")),
     (
         "/fonts/inter-latin-ext.woff2",
         WOFF2,
@@ -78,14 +84,22 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/lib/keys.js", JS, include_bytes!("page/lib/keys.js")),
     ("/lib/lists.js", JS, include_bytes!("page/lib/lists.js")),
     ("/lib/look.js", JS, include_bytes!("page/lib/look.js")),
+    ("/lib/menu.js", JS, include_bytes!("page/lib/menu.js")),
     ("/lib/note.js", JS, include_bytes!("page/lib/note.js")),
+    (
+        "/lib/questions.js",
+        JS,
+        include_bytes!("page/lib/questions.js"),
+    ),
     ("/lib/replace.js", JS, include_bytes!("page/lib/replace.js")),
+    ("/lib/search.js", JS, include_bytes!("page/lib/search.js")),
     (
         "/lib/shortcuts.js",
         JS,
         include_bytes!("page/lib/shortcuts.js"),
     ),
     ("/lib/tabs.js", JS, include_bytes!("page/lib/tabs.js")),
+    ("/lib/tree.js", JS, include_bytes!("page/lib/tree.js")),
     ("/style.css", CSS, include_bytes!("page/style.css")),
     (
         "/vendor/codemirror.js",

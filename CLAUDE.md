@@ -8,10 +8,9 @@ Rust binary built on tao + wry, Linux only for now. Its siblings are `~/tools/cs
 (`csview`), whose architecture and way of working it follows, and `~/tools/mark`. Look there
 first for anything this project needs (see "Reuse before you write").
 
-**Existing notes cannot be opened yet.** Milestone M4 brought tabs, saving and changes on disk, for
-notes made in the same run. Opening a note, and choosing the folder, arrive with M5: until then notes
-go to `~/Notas` or `~/Notes`, by the language, which `main.rs` sets. The buttons of the tab strip stay
-disabled until what they open exists. To try the binary, give it another `HOME`.
+The help and settings buttons of the tab strip stay disabled until what they open exists (M7). To
+try the binary, give it another `HOME` and `XDG_*` folders, so that the user's notes, settings and
+trash are never touched.
 The installer and its tests arrive with M8.
 
 ## Ground rules
@@ -263,6 +262,15 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   `application/desk.rs` the tabs, saving and closing. `presentation/session.rs` turns each message
   of the page into what the window does. The page tells Rust when a note differs from what is on
   disk; Rust decides everything else.
+- **How the manager is built**: Rust sends what the notes folder holds as a flat list, and does each
+  change asked of it (`application/manager.rs`). The page orders, filters and draws it: names are
+  compared by the browser's `Intl.Collator`, which spares a crate for it. `page/lib/tree.js` works
+  out the rows and where a drag would go, `search.js` what a search finds, `menu.js` and
+  `questions.js` what is offered; `page/dom/manager.js` only places the rows and listens.
+  After a change, Rust answers with what was done, then the new list, then the tabs, in that order,
+  since each is read with the one before it already known.
+- **Tests of the trash** (`tests/trash.rs`) run themselves again as a child process with another
+  `HOME`, so that they never reach the user's trash.
 - The module layout above is the target. Before adding a module, crate or folder that does not
   fit it, ask.
 

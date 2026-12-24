@@ -10,11 +10,17 @@ publish = false
 # Every dependency carries the reason it is here, and the next one has to earn
 # its line too (see CLAUDE.md). Each one arrives with the code that needs it.
 [dependencies]
-# Tells when an open note changes on disk (FR-34), through inotify.
+# Sends notes and folders to the system's trash (FR-24). Nothing new is
+# compiled: tao already builds it.
+gio = "0.18.4"
+# Tells when an open note changes on disk or the notes folder (FR-34,
+# FR-26), through inotify.
 notify = "8.2.2"
 # The messages between Rust and the page, and the translation files.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+# The settings are a TOML file (FR-45), as in csview.
+toml = "1.1.5"
 # The window and its event loop (NFR-01), the same as csview and mark.
 tao = "0.37.0"
 # The webview inside the window, which draws the page (NFR-01).

@@ -25,8 +25,11 @@ class Looker {
     this.looks = [];
   }
 
-  /** Whether the caret or the selection touches `from` to `to`. */
+  /** Whether the caret or the selection touches `from` to `to`. A note only to be read has none. */
   isNear(from, to) {
+    if (this.state.readOnly) {
+      return false;
+    }
     const { main } = this.state.selection;
     return main.from <= to && main.to >= from;
   }

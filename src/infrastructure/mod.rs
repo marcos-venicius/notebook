@@ -3,7 +3,9 @@
 
 pub mod atomic_file;
 pub mod note_files;
+pub mod toml_store;
 pub mod watcher;
+pub mod xdg;
 
 #[cfg(test)]
 mod test_support;

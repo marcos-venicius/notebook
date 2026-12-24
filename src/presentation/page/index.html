@@ -20,7 +20,7 @@
   <body>
     <!-- The buttons stay disabled until what they open exists. -->
     <nav id="tabs" data-i18n-label="tabs.label">
-      <button class="icon" type="button" disabled data-i18n-label="button.manager">
+      <button id="manager-toggle" class="icon" type="button" aria-expanded="false" aria-controls="manager" data-i18n-label="button.manager" data-shortcut="Ctrl+Shift+E">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="5" width="18" height="14" rx="2" />
           <path d="M9 5v14" />
@@ -46,6 +46,27 @@
         </svg>
       </button>
     </nav>
+    <div id="desk">
+    <aside id="manager" data-i18n-label="button.manager" hidden>
+      <header>
+        <span id="manager-root"></span>
+        <button id="manager-new-note" class="icon" type="button" data-i18n-label="manager.new_note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM12.5 11v6M9.5 14h6" /></svg>
+        </button>
+        <button id="manager-new-folder" class="icon" type="button" data-i18n-label="manager.new_folder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6h6l2 2h10v10zM12 10.5v5M9.5 13h5" /></svg>
+        </button>
+      </header>
+      <div class="search">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+        <input id="manager-search" type="text" spellcheck="false" autocomplete="off" data-i18n-label="manager.search" data-i18n-placeholder="manager.search" />
+      </div>
+      <p id="manager-none" data-i18n="manager.none" hidden></p>
+      <div id="tree" role="tree" tabindex="0" data-i18n-label="manager.tree">
+        <div id="rows"><div id="tree-zone"></div></div>
+      </div>
+    </aside>
+    <div id="page">
     <div id="bar" role="status" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 8v5M12 16.5h.01" />
@@ -58,7 +79,43 @@
       </button>
     </div>
     <main id="note"></main>
+    </div>
+    </div>
     <footer id="status"><span id="status-name"></span></footer>
+    <form id="welcome" hidden>
+      <!-- biome-ignore lint/a11y/useHeadingContent: app.js fills it from the translation files -->
+      <h1 data-i18n="welcome.title"></h1>
+      <!-- biome-ignore lint/a11y/noLabelWithoutControl: app.js fills it too -->
+      <label for="welcome-folder" data-i18n="welcome.text"></label>
+      <div class="buttons">
+        <input id="welcome-folder" type="text" spellcheck="false" autocomplete="off" aria-describedby="welcome-error" />
+        <button class="primary" type="submit" data-i18n="welcome.use"></button>
+      </div>
+      <p id="welcome-error" role="alert"></p>
+    </form>
+    <div id="menu" role="menu" hidden></div>
+    <div id="opener" class="modal" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" data-i18n-label="opener.label">
+        <header>
+          <input id="opener-search" type="text" role="combobox" aria-expanded="true" aria-controls="opener-list" spellcheck="false" autocomplete="off" data-i18n-label="opener.search" data-i18n-placeholder="opener.search" />
+          <span id="opener-count" class="hint"></span>
+        </header>
+        <div id="opener-found">
+          <div id="opener-list" role="listbox" data-i18n-label="opener.list"></div>
+          <p id="opener-none" data-i18n="opener.none" hidden></p>
+        </div>
+        <div id="preview" data-i18n-label="opener.preview" role="document"></div>
+        <p id="opener-unread" data-i18n="opener.unread" hidden></p>
+      </div>
+    </div>
+    <div id="ask" class="modal" hidden>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text">
+        <!-- biome-ignore lint/a11y/useHeadingContent: dom/ask.js fills it -->
+        <h2 id="ask-title"></h2>
+        <p id="ask-text"></p>
+        <div id="ask-buttons" class="buttons"></div>
+      </div>
+    </div>
     <div id="closing" class="modal" hidden>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="closing-title" aria-describedby="closing-text">
         <!-- biome-ignore lint/a11y/useHeadingContent: app.js fills it from the translation files -->

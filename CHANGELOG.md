@@ -11,9 +11,15 @@ this file is the record of how it got there.
   caret is.
 - Each note is a tab: `Ctrl+N` or `Ctrl+T` opens a new one, `Ctrl+W` closes it, `Ctrl+Tab` and
   `Ctrl+Shift+Tab` go through them, and dragging reorders them.
-- `Ctrl+S` saves the note, a new one as "Untitled" in the `Notes` folder of your home. A dot in
-  the tab marks unsaved changes, and closing asks what to do with them.
+- The first run asks where to keep your notes.
+- The note manager, opened with `Ctrl+Shift+E`, shows your notes and folders: create, rename and
+  delete them there, by mouse or keyboard, search them by name, and drag them to another folder.
+  What is deleted or replaced goes to the system's trash.
+- `Ctrl+Space` opens a note by name, with a preview of it.
+- `Ctrl+S` saves the note, a new one as "Untitled" in your notes folder. A dot in the tab and in
+  the manager marks unsaved changes, and closing asks what to do with them.
 - When another program changes or deletes an open note, a bar says so and offers to reload it.
 - `Ctrl+B`, `Ctrl+I`, `Alt+U` and `Ctrl+K` for bold, italic, underline and links, `Tab` and
   `Shift+Tab` for list items, `Ctrl+Z` and `Ctrl+Shift+Z` or `Ctrl+Y` to undo and redo, `Ctrl+D`
-  and `Ctrl+U` to move half a screen, and `Ctrl+click` to open a link.
+  and `Ctrl+U` to move half a screen, and `Ctrl+click` to open a link, to a web page
+  or to another note.

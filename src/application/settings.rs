@@ -1,4 +1,18 @@
-//! What the user can choose (FR-43): the interface language and the theme.
+//! What the user can choose (FR-43): the interface language, the theme and the
+//! notes folder.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// What `config.toml` holds (FR-45).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Where notes are kept; none until the user says (FR-21).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
+}
 
 /// A language the interface is translated into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,4 +1,5 @@
-//! Tells when the open files change on disk (FR-34), adapted from csview's
+//! Tells when the open files change on disk (FR-34), and when something comes
+//! into the notes folder or leaves it (FR-26). Adapted from csview's
 //! watcher: one watch on each folder that holds an open file, since editors
 //! save by writing another file and renaming it over the original, which a
 //! watch on the file itself would not follow.
@@ -17,19 +18,46 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 /// last one is told once.
 const DEBOUNCE: Duration = Duration::from_millis(150);
 
-/// Watches the files it is given; stops when dropped.
+/// Watches the files and folders it is given; stops when dropped.
 #[derive(Debug)]
 pub struct Watcher {
     inner: RecommendedWatcher,
-    /// The files watched, which the events are filtered by.
-    files: Arc<Mutex<BTreeSet<PathBuf>>>,
-    /// The folders watched.
+    /// What the events are filtered by.
+    wanted: Arc<Mutex<Wanted>>,
+    /// The folders watched, those of the files included.
     folders: BTreeSet<PathBuf>,
 }
 
+/// What to tell of.
+#[derive(Debug, Default)]
+struct Wanted {
+    /// The files whose content matters.
+    files: BTreeSet<PathBuf>,
+    /// The folders of which only what they hold does.
+    folders: BTreeSet<PathBuf>,
+}
+
+impl Wanted {
+    /// What an event of this `kind` on `path` tells of: the file, the folder
+    /// it is in, or both.
+    fn told(&self, kind: EventKind, path: &Path) -> Vec<PathBuf> {
+        let mut told = Vec::new();
+        if changes_content(kind) && self.files.contains(path) {
+            told.push(path.to_owned());
+        }
+        if let Some(folder) = path.parent()
+            && changes_names(kind)
+            && self.folders.contains(folder)
+        {
+            told.push(folder.to_owned());
+        }
+        told
+    }
+}
+
 impl Watcher {
-    /// A watcher that calls `on_change` with the files that changed, a burst
-    /// of events at a time, from a thread of its own.
+    /// A watcher that calls `on_change` with the files and folders that
+    /// changed, a burst of events at a time, from a thread of its own.
     ///
     /// # Errors
     ///
@@ -38,33 +66,32 @@ impl Watcher {
     where
         F: Fn(Vec<PathBuf>) + Send + 'static,
     {
-        let files = Arc::new(Mutex::new(BTreeSet::new()));
-        let watched = Arc::clone(&files);
+        let wanted = Arc::new(Mutex::new(Wanted::default()));
+        let watched = Arc::clone(&wanted);
         let (sender, receiver) = mpsc::channel();
         let inner = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else {
                 return;
             };
-            if !changes_content(event.kind) {
-                return;
-            }
-            let files = watched.lock().unwrap_or_else(PoisonError::into_inner);
-            for path in event.paths.into_iter().filter(|path| files.contains(path)) {
-                sender.send(path).ok();
+            let wanted = watched.lock().unwrap_or_else(PoisonError::into_inner);
+            for path in event.paths {
+                for told in wanted.told(event.kind, &path) {
+                    sender.send(told).ok();
+                }
             }
         })?;
         thread::spawn(move || debounce(&receiver, DEBOUNCE, on_change));
         Ok(Self {
             inner,
-            files,
+            wanted,
             folders: BTreeSet::new(),
         })
     }
 
-    /// Watches `files` from now on, and no others. A folder that cannot be
-    /// watched is left out: its files are not told of.
-    pub fn watch(&mut self, files: BTreeSet<PathBuf>) {
-        let folders = folders(&files);
+    /// Watches `files`, and what `holders` hold, from now on, and no others. A
+    /// folder that cannot be watched is left out: what is in it is not told of.
+    pub fn watch(&mut self, files: BTreeSet<PathBuf>, holders: BTreeSet<PathBuf>) {
+        let folders = &folders(&files) | &holders;
         for gone in self.folders.difference(&folders) {
             self.inner.unwatch(gone).ok();
         }
@@ -80,7 +107,10 @@ impl Watcher {
             }
         }
         self.folders = watched;
-        *self.files.lock().unwrap_or_else(PoisonError::into_inner) = files;
+        *self.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Wanted {
+            files,
+            folders: holders,
+        };
     }
 }
 
@@ -102,6 +132,17 @@ fn changes_content(kind: EventKind) -> bool {
         EventKind::Modify(modify) => !matches!(modify, ModifyKind::Metadata(_)),
         EventKind::Access(_) | EventKind::Other => false,
     }
+}
+
+/// Whether an event is of something that came, went or got another name.
+const fn changes_names(kind: EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Name(_))
+            | EventKind::Any
+    )
 }
 
 /// Waits for a file to change, gathers the files of the rest of the burst
@@ -156,6 +197,32 @@ mod tests {
         ))));
         assert!(!changes_content(EventKind::Access(AccessKind::Read)));
         assert!(!changes_content(EventKind::Other));
+    }
+
+    #[test]
+    fn a_folder_is_told_of_only_when_what_it_holds_changes() {
+        let wanted = Wanted {
+            files: paths(&["/n/a.md"]),
+            folders: paths(&["/n"]),
+        };
+        let told = |kind, path: &str| wanted.told(kind, Path::new(path));
+        let written = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        let renamed = EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::To));
+        assert_eq!(told(written, "/n/a.md"), [PathBuf::from("/n/a.md")]);
+        assert_eq!(told(written, "/n/b.md"), [] as [PathBuf; 0]);
+        for kind in [
+            renamed,
+            EventKind::Create(CreateKind::File),
+            EventKind::Remove(RemoveKind::Folder),
+            EventKind::Any,
+        ] {
+            assert_eq!(told(kind, "/n/b.md"), [PathBuf::from("/n")]);
+            assert_eq!(told(kind, "/n/c/b.md"), [] as [PathBuf; 0]);
+        }
+        assert_eq!(
+            told(renamed, "/n/a.md"),
+            [PathBuf::from("/n/a.md"), PathBuf::from("/n")]
+        );
     }
 
     #[test]
@@ -228,8 +295,14 @@ mod tests {
             sender.send(files).ok();
         })
         .expect("a watcher");
-        watcher.watch(BTreeSet::from([file.clone()]));
+        watcher.watch(BTreeSet::from([file.clone()]), BTreeSet::new());
         assert_eq!(watcher.folders, BTreeSet::from([folder_path.clone()]));
+
+        // The folder of a file may also be one whose contents are watched.
+        let holders = BTreeSet::from([folder_path.clone()]);
+        watcher.watch(BTreeSet::from([file.clone()]), holders);
+        assert_eq!(watcher.folders, BTreeSet::from([folder_path.clone()]));
+        watcher.watch(BTreeSet::from([file.clone()]), BTreeSet::new());
 
         fs::write(&other, b"c\n")?;
         let saved = folder_path.join("note.md.tmp");
@@ -238,7 +311,11 @@ mod tests {
         let files = told.recv_timeout(Duration::from_secs(5)).expect("told");
         assert_eq!(files, std::slice::from_ref(&file), "only the file watched");
 
-        watcher.watch(BTreeSet::new());
+        watcher.watch(BTreeSet::new(), BTreeSet::from([folder_path.clone()]));
+        fs::write(folder_path.join("new.md"), b"")?;
+        assert!(told_of(&told, &folder_path), "something new in it");
+
+        watcher.watch(BTreeSet::new(), BTreeSet::new());
         assert!(watcher.folders.is_empty());
         fs::write(&file, b"a\n3\n")?;
         assert!(!told_of(&told, &file), "no longer watched");
@@ -249,7 +326,7 @@ mod tests {
     fn a_folder_that_cannot_be_watched_is_left_out() {
         let mut watcher = Watcher::new(|_| {}).expect("a watcher");
         let missing = TempPath::new();
-        watcher.watch(BTreeSet::from([missing.0.join("note.md")]));
+        watcher.watch(BTreeSet::from([missing.0.join("note.md")]), BTreeSet::new());
         assert!(watcher.folders.is_empty());
     }
 }

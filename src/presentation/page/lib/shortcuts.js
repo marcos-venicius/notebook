@@ -3,6 +3,8 @@
 const SHORTCUTS = {
   "Ctrl+N": "new",
   "Ctrl+T": "new",
+  "Ctrl+ ": "open",
+  "Ctrl+Shift+E": "manager",
   "Ctrl+S": "save",
   "Ctrl+W": "close",
   "Ctrl+Tab": "next",

@@ -2,13 +2,17 @@
 //! window only carries it out.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use super::ipc::{Message, Named, Reply, TabView};
-use crate::application::desk::{Closed, Closing, Desk};
-use crate::application::notes::SaveError;
-use crate::application::ports::NoteStore;
-use crate::domain::link::is_web_address;
+use super::ipc::{EntryView, Message, Named, Reply, TabView};
+use crate::application::desk::{Closed, Closing, Desk, Opened};
+use crate::application::manager::{Entry, Moved, Refusal};
+use crate::application::notes::{OpenError, SaveError};
+use crate::application::ports::{NoteStore, Store};
+use crate::application::settings::Settings;
+use crate::domain::link::{is_web_address, note_path};
+use crate::domain::names::{NameError, note_name};
+use crate::domain::places::{expanded, linked, relative, shortened, within};
 
 /// Something for the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,36 +27,138 @@ pub enum Effect {
     Exit,
 }
 
-/// The open notes, driven by the page.
-#[derive(Debug)]
-pub struct Session<S> {
-    desk: Desk<S>,
+/// What to be told of when it changes on disk.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Watched {
+    /// The files of the open notes, for their content.
+    pub files: BTreeSet<PathBuf>,
+    /// The notes folder and those in it, for what they hold.
+    pub folders: BTreeSet<PathBuf>,
 }
 
-impl<S: NoteStore> Session<S> {
-    /// A session over `desk`.
+/// The open notes and the manager, driven by the page.
+#[derive(Debug)]
+pub struct Session<S, C> {
+    desk: Desk<S>,
+    settings: C,
+    /// The user's home folder, which `~` stands for.
+    home: PathBuf,
+    /// Whether the user said where to keep the notes. Until then, nothing but
+    /// that is done.
+    settled: bool,
+    /// What the notes folder held when the page was last told.
+    tree: Vec<Entry>,
+}
+
+impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
+    /// A session over `desk`. The notes go to the folder in the `settings`
+    /// or, when there is none or it is no longer there, where the user says,
+    /// which `desk` proposes.
     #[must_use]
-    pub const fn new(desk: Desk<S>) -> Self {
-        Self { desk }
+    pub fn new(mut desk: Desk<S>, settings: C, home: PathBuf) -> Self {
+        let kept = settings.load().folder;
+        let settled = kept.is_some_and(|folder| desk.return_to(folder));
+        Self {
+            desk,
+            settings,
+            home,
+            settled,
+            tree: Vec::new(),
+        }
     }
 
-    /// The files of the open notes, to be watched.
+    /// What is to be watched.
     #[must_use]
-    pub fn files(&self) -> BTreeSet<PathBuf> {
-        self.desk.files()
+    pub fn watched(&self) -> Watched {
+        if !self.settled {
+            return Watched::default();
+        }
+        let root = self.desk.folder();
+        let inside = self.tree.iter().filter(|entry| entry.folder);
+        Watched {
+            files: self.desk.files(),
+            folders: inside
+                .filter_map(|entry| within(root, &entry.path))
+                .chain([root.to_owned()])
+                .collect(),
+        }
     }
 
     /// Does what the page asks.
     pub fn receive(&mut self, message: Message) -> Vec<Effect> {
         match message {
-            Message::Ready => return vec![self.tabs(), Effect::Reveal],
-            Message::OpenLink { address } => {
-                let safe = is_web_address(&address);
-                return safe
-                    .then_some(Effect::Browse(address))
-                    .into_iter()
-                    .collect();
+            Message::Ready => {
+                let mut effects = if self.settled {
+                    self.start()
+                } else {
+                    let folder = shortened(self.desk.folder(), &self.home);
+                    vec![Effect::Tell(Reply::Welcome { folder })]
+                };
+                effects.push(Effect::Reveal);
+                effects
             }
+            Message::UseFolder { folder } => self.settle_in(&folder),
+            message if self.settled => self.act(message),
+            _ => Vec::new(),
+        }
+    }
+
+    fn act(&mut self, message: Message) -> Vec<Effect> {
+        match message {
+            Message::OpenLink { address } => self.follow(address),
+            Message::OpenNote { path } => match within(self.desk.folder(), &path) {
+                Some(place) => self.open(&place),
+                None => Vec::new(),
+            },
+            Message::Preview { path } => {
+                let text = self.desk.peek(&path);
+                vec![Effect::Tell(Reply::Preview { path, text })]
+            }
+            Message::Create {
+                parent,
+                name,
+                folder,
+            } => {
+                let created = if folder {
+                    self.desk.create_folder(&parent, &name)
+                } else {
+                    self.desk.create_note(&parent, &name)
+                };
+                match created {
+                    Ok(path) => self.changed(Reply::Created { path }, &[]),
+                    Err(refusal) => vec![refused(refusal)],
+                }
+            }
+            Message::Rename {
+                path,
+                name,
+                replace,
+            } => {
+                let moved = self.desk.rename(&path, &name, replace);
+                self.moved(path, moved)
+            }
+            Message::Move {
+                path,
+                parent,
+                replace,
+            } => {
+                let moved = self.desk.move_into(&path, &parent, replace);
+                self.moved(path, moved)
+            }
+            Message::Delete { path } => match self.desk.delete(&path) {
+                Ok(pending) => {
+                    let mut effects = self.refresh();
+                    effects.extend(self.tabs_and_disk(&pending));
+                    effects
+                }
+                Err(refusal) => vec![refused(refusal)],
+            },
+            message => self.act_on_tabs(message),
+        }
+    }
+
+    fn act_on_tabs(&mut self, message: Message) -> Vec<Effect> {
+        match message {
             Message::NewTab => {
                 self.desk.add();
             }
@@ -68,7 +174,9 @@ impl<S: NoteStore> Session<S> {
                     Ok(()) => Reply::Saved { id },
                     Err(error) => not_saved(id, &error),
                 };
-                return vec![self.tabs(), Effect::Tell(reply)];
+                let mut effects = self.refresh();
+                effects.extend([self.tabs(), Effect::Tell(reply)]);
+                return effects;
             }
             Message::CloseTab { id } => {
                 let closed = self.desk.close(Closing::Tab(id));
@@ -96,6 +204,7 @@ impl<S: NoteStore> Session<S> {
                 }
                 return self.tabs_and(self.on_disk(id));
             }
+            _ => return Vec::new(),
         }
         vec![self.tabs()]
     }
@@ -106,14 +215,137 @@ impl<S: NoteStore> Session<S> {
         self.after(closed)
     }
 
-    /// The files `changed` may be other than they were.
+    /// Looks again at everything on disk, for what no one told of.
+    pub fn look_at_all(&mut self) -> Vec<Effect> {
+        let Watched { files, folders } = self.watched();
+        let all: Vec<PathBuf> = files.into_iter().chain(folders).collect();
+        self.look(&all)
+    }
+
+    /// The files and folders `changed` may be other than they were.
     pub fn look(&mut self, changed: &[PathBuf]) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        if self.watched().folders.iter().any(|it| changed.contains(it)) {
+            effects = self.refresh();
+        }
         let ids = self.desk.look(changed);
-        if ids.is_empty() {
+        if !ids.is_empty() {
+            effects.extend(self.tabs_and_disk(&ids));
+        }
+        effects
+    }
+
+    /// Keeps the notes in `folder`, as the user wrote it, from now on.
+    fn settle_in(&mut self, folder: &str) -> Vec<Effect> {
+        let refused = |reason| vec![Effect::Tell(Reply::NoFolder { reason })];
+        let Some(folder) = expanded(folder, &self.home) else {
+            return refused(None);
+        };
+        let kept = self.desk.settle_in(folder.clone()).and_then(|()| {
+            let settings = Settings {
+                folder: Some(folder),
+            };
+            self.settings.save(&settings)
+        });
+        match kept {
+            Ok(()) => {
+                self.settled = true;
+                self.start()
+            }
+            Err(error) => refused(Some(error.to_string())),
+        }
+    }
+
+    /// All there is to show.
+    fn start(&mut self) -> Vec<Effect> {
+        self.tree = self.desk.tree();
+        vec![self.whole_tree(), self.tabs()]
+    }
+
+    /// Opens what a link in the note on screen leads to (FR-08).
+    fn follow(&mut self, address: String) -> Vec<Effect> {
+        if is_web_address(&address) {
+            return vec![Effect::Browse(address)];
+        }
+        let root = self.desk.folder();
+        let note = self.desk.tabs().active().content.path();
+        let folder = note.and_then(Path::parent).unwrap_or(root);
+        match note_path(&address).and_then(|path| linked(root, folder, &path)) {
+            Some(place) => self.open(&place),
+            None => Vec::new(),
+        }
+    }
+
+    fn open(&mut self, place: &Path) -> Vec<Effect> {
+        match self.desk.open(place) {
+            Ok(Opened::Already) => vec![self.tabs()],
+            Ok(Opened::In(id)) => {
+                let text = self.text_of(id).unwrap_or_default();
+                self.tabs_and(Some(Reply::Opened { id, text }))
+            }
+            Err(error) => vec![Effect::Tell(Reply::NotOpened {
+                path: self.way_to(place),
+                reason: match error {
+                    OpenError::Unreadable(error) => Some(error.to_string()),
+                    OpenError::NotText => None,
+                },
+            })],
+        }
+    }
+
+    fn moved(&mut self, from: String, moved: Result<Moved, Refusal>) -> Vec<Effect> {
+        match moved {
+            Ok(Moved { path, orphans }) => self.changed(Reply::Moved { from, to: path }, &orphans),
+            Err(refusal) => vec![refused(refusal)],
+        }
+    }
+
+    /// Tells what was done, then how everything is after it. The notes of the
+    /// tabs `orphans` lost their file.
+    fn changed(&mut self, done: Reply, orphans: &[u64]) -> Vec<Effect> {
+        let mut effects = vec![Effect::Tell(done)];
+        effects.extend(self.refresh());
+        effects.extend(self.tabs_and_disk(orphans));
+        effects
+    }
+
+    /// Looks at the notes folder again, and gives the tree when it changed.
+    fn refresh(&mut self) -> Vec<Effect> {
+        let tree = self.desk.tree();
+        if tree == self.tree {
             return Vec::new();
         }
-        let replies = ids.into_iter().filter_map(|id| self.on_disk(id));
-        self.tabs_and(replies)
+        self.tree = tree;
+        vec![self.whole_tree()]
+    }
+
+    fn whole_tree(&self) -> Effect {
+        let view = |entry: &Entry| {
+            let name = entry.path.rsplit('/').next().unwrap_or_default();
+            let name = if entry.folder {
+                name
+            } else {
+                note_name(name).unwrap_or(name)
+            };
+            EntryView {
+                path: entry.path.clone(),
+                name: name.to_owned(),
+                folder: entry.folder,
+                others: entry.others,
+            }
+        };
+        Effect::Tell(Reply::Tree {
+            folder: shortened(self.desk.folder(), &self.home),
+            entries: self.tree.iter().map(view).collect(),
+        })
+    }
+
+    fn tabs_and_disk(&self, ids: &[u64]) -> Vec<Effect> {
+        self.tabs_and(ids.iter().filter_map(|&id| self.on_disk(id)))
+    }
+
+    fn way_to(&self, place: &Path) -> String {
+        relative(self.desk.folder(), place).unwrap_or_default()
     }
 
     fn after(&self, closed: Closed) -> Vec<Effect> {
@@ -148,6 +380,7 @@ impl<S: NoteStore> Session<S> {
                 .map(|tab| TabView {
                     id: tab.id(),
                     name: self.desk.name_of(&tab.content),
+                    path: tab.content.path().map(|path| self.way_to(path)),
                     modified: tab.content.modified,
                     notice: tab.content.notice(),
                 })
@@ -155,15 +388,37 @@ impl<S: NoteStore> Session<S> {
         })
     }
 
+    fn text_of(&self, id: u64) -> Option<String> {
+        let note = self.desk.tabs().get(id)?;
+        note.saved_text().map(str::to_owned)
+    }
+
     fn load(&self, id: u64) -> Option<Reply> {
-        let text = self.desk.tabs().get(id)?.saved_text()?.to_owned();
+        let text = self.text_of(id)?;
         Some(Reply::Load { id, text })
     }
 
     fn on_disk(&self, id: u64) -> Option<Reply> {
-        let text = self.desk.tabs().get(id)?.saved_text().map(str::to_owned);
+        self.desk.tabs().get(id)?;
+        let text = self.text_of(id);
         Some(Reply::OnDisk { id, text })
     }
+}
+
+fn refused(refusal: Refusal) -> Effect {
+    Effect::Tell(match refusal {
+        Refusal::Name(error) => Reply::BadName {
+            why: match error {
+                NameError::Empty => "empty",
+                NameError::Hidden => "hidden",
+                NameError::Slash => "slash",
+            },
+        },
+        Refusal::Taken { name, folder } => Reply::Taken { name, folder },
+        Refusal::Failed(error) => Reply::Refused {
+            reason: error.to_string(),
+        },
+    })
 }
 
 fn not_saved(id: u64, error: &SaveError) -> Reply {
@@ -178,17 +433,68 @@ fn not_saved(id: u64, error: &SaveError) -> Reply {
 mod tests {
     use super::*;
     use crate::application::desk::Choice;
-    use crate::application::test_support::Memory;
+    use crate::application::test_support::{Kept, Memory};
     use crate::presentation::ipc::Text;
 
     const PATH: &str = "/notes/Untitled.md";
 
-    fn session(store: &Memory) -> Session<&Memory> {
-        Session::new(Desk::new(store, "/notes".into(), "Untitled".to_owned()))
+    type Test<'a> = Session<&'a Memory, Kept>;
+
+    fn new_session<'a>(store: &'a Memory, folder: Option<&str>) -> Test<'a> {
+        let kept = Kept::default();
+        kept.value.borrow_mut().folder = folder.map(PathBuf::from);
+        let desk = Desk::new(store, "/home/ana/Notes".into(), "Untitled".to_owned());
+        Session::new(desk, kept, "/home/ana".into())
+    }
+
+    /// A session with the notes in `/notes`.
+    fn session(store: &Memory) -> Test<'_> {
+        store.create_folder_at("/notes");
+        new_session(store, Some("/notes"))
+    }
+
+    /// The effect that draws the tree: each path, with a `/` after a folder's.
+    fn tree(paths: &[&str]) -> Effect {
+        let view = |path: &&str| {
+            let folder = path.ends_with('/');
+            let path = path.trim_end_matches('/');
+            let name = path.rsplit('/').next().unwrap();
+            EntryView {
+                path: path.to_owned(),
+                name: name.trim_end_matches(".md").to_owned(),
+                folder,
+                others: false,
+            }
+        };
+        Effect::Tell(Reply::Tree {
+            folder: "/notes".to_owned(),
+            entries: paths.iter().map(view).collect(),
+        })
+    }
+
+    fn open(path: &str) -> Message {
+        Message::OpenNote {
+            path: path.to_owned(),
+        }
+    }
+
+    fn rename(path: &str, name: &str, replace: bool) -> Message {
+        Message::Rename {
+            path: path.to_owned(),
+            name: name.to_owned(),
+            replace,
+        }
+    }
+
+    fn opened(id: u64, text: &str) -> Effect {
+        Effect::Tell(Reply::Opened {
+            id,
+            text: text.to_owned(),
+        })
     }
 
     /// A session with one note, saved with the text "a".
-    fn saved(store: &Memory) -> Session<&Memory> {
+    fn saved(store: &Memory) -> Test<'_> {
         let mut session = session(store);
         session.receive(save(1, "a"));
         session
@@ -207,12 +513,14 @@ mod tests {
 
     /// The effect that draws `tabs`, each with its id, its name, whether it
     /// has unsaved changes, and its notice.
+    /// A name other than "Untitled" is of a note with a file, and is its path.
     fn tabs(active: u64, tabs: &[(u64, &str, bool, Option<&'static str>)]) -> Effect {
         let view = |&(id, name, modified, notice): &(u64, &str, bool, Option<&'static str>)| {
-            let name = name.to_owned();
+            let file = name.rsplit('/').next().unwrap();
             TabView {
                 id,
-                name,
+                name: file.trim_end_matches(".md").to_owned(),
+                path: (name != "Untitled").then(|| name.to_owned()),
                 modified,
                 notice,
             }
@@ -230,7 +538,7 @@ mod tests {
         })
     }
 
-    fn change(session: &mut Session<&Memory>) -> Vec<Effect> {
+    fn change(session: &mut Test<'_>) -> Vec<Effect> {
         session.look(&[PathBuf::from(PATH)])
     }
 
@@ -239,7 +547,11 @@ mod tests {
         let store = Memory::default();
         assert_eq!(
             session(&store).receive(Message::Ready),
-            [tabs(1, &[(1, "Untitled", false, None)]), Effect::Reveal]
+            [
+                tree(&[]),
+                tabs(1, &[(1, "Untitled", false, None)]),
+                Effect::Reveal
+            ]
         );
     }
 
@@ -291,12 +603,16 @@ mod tests {
         assert_eq!(
             session.receive(save(1, "a")),
             [
-                tabs(1, &[(1, "Untitled", false, None)]),
+                tree(&["Untitled.md"]),
+                tabs(1, &[(1, "Untitled.md", false, None)]),
                 Effect::Tell(Reply::Saved { id: 1 })
             ]
         );
         assert_eq!(store.get(PATH).unwrap(), b"a");
-        assert_eq!(session.files(), BTreeSet::from([PathBuf::from(PATH)]));
+        assert_eq!(
+            session.watched().files,
+            BTreeSet::from([PathBuf::from(PATH)])
+        );
         assert_eq!(change(&mut session), [], "its own save");
     }
 
@@ -326,14 +642,14 @@ mod tests {
         assert_eq!(
             change(&mut session),
             [
-                tabs(1, &[(1, "Untitled", false, Some("changed"))]),
+                tabs(1, &[(1, "Untitled.md", false, Some("changed"))]),
                 on_disk(1, Some("a"))
             ]
         );
         assert_eq!(
             session.receive(save(1, "c")),
             [
-                tabs(1, &[(1, "Untitled", false, Some("changed"))]),
+                tabs(1, &[(1, "Untitled.md", false, Some("changed"))]),
                 Effect::Tell(Reply::NotSaved {
                     id: 1,
                     reason: None
@@ -343,7 +659,7 @@ mod tests {
         assert_eq!(
             session.receive(Message::Reload { id: 1 }),
             [
-                tabs(1, &[(1, "Untitled", false, None)]),
+                tabs(1, &[(1, "Untitled.md", false, None)]),
                 Effect::Tell(Reply::Load {
                     id: 1,
                     text: "b".to_owned()
@@ -361,7 +677,7 @@ mod tests {
         assert_eq!(
             session.receive(Message::Keep { id: 1 }),
             [
-                tabs(1, &[(1, "Untitled", false, None)]),
+                tabs(1, &[(1, "Untitled.md", false, None)]),
                 on_disk(1, Some("b"))
             ]
         );
@@ -369,7 +685,7 @@ mod tests {
         assert_eq!(
             change(&mut session),
             [
-                tabs(1, &[(1, "Untitled", false, Some("gone"))]),
+                tabs(1, &[(1, "Untitled.md", false, Some("gone"))]),
                 on_disk(1, None)
             ]
         );
@@ -384,7 +700,7 @@ mod tests {
         assert_eq!(
             session.receive(Message::Reload { id: 1 }),
             [
-                tabs(1, &[(1, "Untitled", false, Some("changed"))]),
+                tabs(1, &[(1, "Untitled.md", false, Some("changed"))]),
                 Effect::Tell(Reply::NotText { id: 1 })
             ]
         );
@@ -412,7 +728,7 @@ mod tests {
                 text: "b".to_owned(),
             }],
         };
-        let both = |name| [(1, "Untitled", false, None), (2, name, true, None)];
+        let both = |name| [(1, "Untitled.md", false, None), (2, name, true, None)];
         assert_eq!(
             session.receive(answer(Choice::Cancel)),
             [tabs(2, &both("Untitled"))]
@@ -436,5 +752,294 @@ mod tests {
             [Effect::Tell(Reply::Saved { id: 2 }), Effect::Exit]
         );
         assert_eq!(store.get("/notes/Untitled 2.md").unwrap(), b"b");
+    }
+
+    #[test]
+    fn the_first_run_asks_where_to_keep_the_notes() {
+        let store = Memory::default();
+        let mut session = new_session(&store, None);
+        let welcome = Effect::Tell(Reply::Welcome {
+            folder: "~/Notes".to_owned(),
+        });
+        assert_eq!(session.receive(Message::Ready), [welcome, Effect::Reveal]);
+        assert_eq!(session.receive(Message::NewTab), [], "nothing before that");
+        assert_eq!(session.watched(), Watched::default());
+
+        let choose = |folder: &str| Message::UseFolder {
+            folder: folder.to_owned(),
+        };
+        let refused = |reason: Option<&str>| {
+            Effect::Tell(Reply::NoFolder {
+                reason: reason.map(str::to_owned),
+            })
+        };
+        assert_eq!(session.receive(choose("Notes")), [refused(None)]);
+        session.settings.refuses.set(true);
+        assert_eq!(
+            session.receive(choose("~/Notes")),
+            [refused(Some("permission denied"))]
+        );
+        assert_eq!(session.receive(Message::NewTab), [], "still not chosen");
+        session.settings.refuses.set(false);
+        store.put("/home/ana/Notes/a.md", b"");
+        let Effect::Tell(Reply::Tree { folder, entries }) =
+            session.receive(choose(" ~/Notes ")).remove(0)
+        else {
+            panic!("the tree comes first");
+        };
+        assert_eq!((folder.as_str(), entries.len()), ("~/Notes", 1));
+        assert_eq!(
+            session.settings.load().folder.as_deref(),
+            Some(Path::new("/home/ana/Notes"))
+        );
+        assert_eq!(session.receive(Message::NewTab).len(), 1);
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_asked_about_again() {
+        let store = Memory::default();
+        let mut session = new_session(&store, Some("/media/x/Notes"));
+        assert_eq!(
+            session.receive(Message::Ready)[0],
+            Effect::Tell(Reply::Welcome {
+                folder: "/media/x/Notes".to_owned()
+            })
+        );
+    }
+
+    /// A session told of a tree with `a.md` and `b/c.md`.
+    fn started(store: &Memory) -> Test<'_> {
+        store.put("/notes/a.md", b"a");
+        store.put("/notes/b/c.md", b"c");
+        let mut session = session(store);
+        assert_eq!(
+            session.receive(Message::Ready)[0],
+            tree(&["a.md", "b/", "b/c.md"])
+        );
+        session
+    }
+
+    #[test]
+    fn notes_are_opened_once() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        let (a, c) = ((1, "a.md", false, None), (2, "b/c.md", false, None));
+        assert_eq!(
+            session.receive(open("a.md")),
+            [tabs(1, &[a]), opened(1, "a")]
+        );
+        assert_eq!(
+            session.receive(open("b/c.md")),
+            [tabs(2, &[a, c]), opened(2, "c")]
+        );
+        assert_eq!(session.receive(open("a.md")), [tabs(1, &[a, c])]);
+        assert_eq!(session.receive(open("../a.md")), []);
+    }
+
+    #[test]
+    fn a_note_that_cannot_be_opened_says_why() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        store.put("/notes/a.md", b"\xff");
+        let not_opened = |path: &str, reason: Option<&str>| {
+            Effect::Tell(Reply::NotOpened {
+                path: path.to_owned(),
+                reason: reason.map(str::to_owned),
+            })
+        };
+        assert_eq!(session.receive(open("a.md")), [not_opened("a.md", None)]);
+        assert_eq!(
+            session.receive(open("d.md")),
+            [not_opened("d.md", Some("entity not found"))]
+        );
+    }
+
+    #[test]
+    fn links_to_other_notes_open_them() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        let mut follow = |address: &str| {
+            session.receive(Message::OpenLink {
+                address: address.to_owned(),
+            })
+        };
+        let c = (1, "b/c.md", false, None);
+        assert_eq!(
+            follow("b/c.md#part"),
+            [tabs(1, &[c]), opened(1, "c")],
+            "from the notes folder, in a new note"
+        );
+        assert_eq!(
+            follow("../a.md"),
+            [tabs(2, &[c, (2, "a.md", false, None)]), opened(2, "a")],
+            "from the folder of the note"
+        );
+        assert_eq!(follow("../../x.md"), []);
+        assert_eq!(follow("photo.png"), []);
+    }
+
+    #[test]
+    fn a_note_is_previewed_without_a_tab() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        let mut preview = |path: &str| {
+            session.receive(Message::Preview {
+                path: path.to_owned(),
+            })
+        };
+        let shown = |path: &str, text: Option<&str>| {
+            [Effect::Tell(Reply::Preview {
+                path: path.to_owned(),
+                text: text.map(str::to_owned),
+            })]
+        };
+        assert_eq!(preview("a.md"), shown("a.md", Some("a")));
+        assert_eq!(preview("x.md"), shown("x.md", None));
+    }
+
+    #[test]
+    fn what_is_created_shows_in_the_tree() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        let mut create = |name: &str, folder| {
+            session.receive(Message::Create {
+                parent: "b".to_owned(),
+                name: name.to_owned(),
+                folder,
+            })
+        };
+        let created = |path: &str| {
+            Effect::Tell(Reply::Created {
+                path: path.to_owned(),
+            })
+        };
+        let new = tabs(1, &[(1, "Untitled", false, None)]);
+        assert_eq!(
+            create("d", false),
+            [
+                created("b/d.md"),
+                tree(&["a.md", "b/", "b/c.md", "b/d.md"]),
+                new.clone()
+            ]
+        );
+        assert_eq!(
+            create("e", true),
+            [
+                created("b/e"),
+                tree(&["a.md", "b/", "b/c.md", "b/d.md", "b/e/"]),
+                new
+            ]
+        );
+        assert_eq!(
+            create("e", true),
+            [Effect::Tell(Reply::Taken {
+                name: "e".to_owned(),
+                folder: true
+            })]
+        );
+        for (name, why) in [("", "empty"), (".x", "hidden"), ("x/y", "slash")] {
+            assert_eq!(create(name, false), [Effect::Tell(Reply::BadName { why })]);
+        }
+    }
+
+    #[test]
+    fn open_notes_follow_what_is_renamed_and_moved() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        session.receive(open("b/c.md"));
+        let moved = |from: &str, to: &str| {
+            Effect::Tell(Reply::Moved {
+                from: from.to_owned(),
+                to: to.to_owned(),
+            })
+        };
+        assert_eq!(
+            session.receive(rename("b", "z", false)),
+            [
+                moved("b", "z"),
+                tree(&["a.md", "z/", "z/c.md"]),
+                tabs(1, &[(1, "z/c.md", false, None)])
+            ]
+        );
+        let folders = ["/notes", "/notes/z"].map(PathBuf::from);
+        assert_eq!(session.watched().folders, BTreeSet::from(folders));
+        assert_eq!(
+            session.receive(Message::Move {
+                path: "z/c.md".to_owned(),
+                parent: String::new(),
+                replace: false
+            }),
+            [
+                moved("z/c.md", "c.md"),
+                tree(&["a.md", "c.md", "z/"]),
+                tabs(1, &[(1, "c.md", false, None)])
+            ]
+        );
+        assert_eq!(
+            session.receive(rename("a.md", "c", false)),
+            [Effect::Tell(Reply::Taken {
+                name: "c".to_owned(),
+                folder: false
+            })]
+        );
+        session.receive(modified(1));
+        assert_eq!(
+            session.receive(rename("a.md", "c", true)),
+            [
+                moved("a.md", "c.md"),
+                tree(&["c.md", "z/"]),
+                tabs(1, &[(1, "Untitled", true, None)]),
+                on_disk(1, None)
+            ],
+            "the note replaced is only in its tab"
+        );
+    }
+
+    #[test]
+    fn deleting_closes_the_tab_or_says_the_file_is_gone() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        session.receive(open("a.md"));
+        session.receive(open("b/c.md"));
+        session.receive(modified(2));
+        let delete = |path: &str| Message::Delete {
+            path: path.to_owned(),
+        };
+        let c = |notice| (2, "b/c.md", true, notice);
+        assert_eq!(
+            session.receive(delete("a.md")),
+            [tree(&["b/", "b/c.md"]), tabs(2, &[c(None)])]
+        );
+        assert_eq!(
+            session.receive(delete("b")),
+            [tree(&[]), tabs(2, &[c(Some("gone"))]), on_disk(2, None)]
+        );
+        assert_eq!(
+            session.receive(delete("b")),
+            [Effect::Tell(Reply::Refused {
+                reason: "entity not found".to_owned()
+            })]
+        );
+    }
+
+    #[test]
+    fn what_changes_in_the_folder_shows_by_itself() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        store.put("/notes/b/d.md", b"");
+        let changed = tree(&["a.md", "b/", "b/c.md", "b/d.md"]);
+        assert_eq!(session.look(&["/other".into()]), []);
+        assert_eq!(session.look(&["/notes/b".into()]), [changed]);
+        assert_eq!(session.look(&["/notes/b".into()]), [], "told once");
+        session.receive(open("a.md"));
+        store.remove("/notes/a.md");
+        assert_eq!(
+            session.look_at_all(),
+            [
+                tree(&["b/", "b/c.md", "b/d.md"]),
+                tabs(1, &[(1, "a.md", false, Some("gone"))]),
+                on_disk(1, None)
+            ]
+        );
     }
 }

@@ -1,7 +1,29 @@
 //! What the use cases need from outside, implemented by the infrastructure.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// A value kept between runs, such as the settings.
+pub trait Store<T> {
+    /// The value, or its default when there is none that can be read.
+    fn load(&self) -> T;
+
+    /// Keeps `value`.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    fn save(&self, value: &T) -> io::Result<()>;
+}
+
+/// What a folder holds, one by one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Its name, with the extension.
+    pub name: String,
+    /// Whether it is a folder, or a link to one.
+    pub folder: bool,
+}
 
 /// Where notes are kept.
 pub trait NoteStore {
@@ -21,4 +43,39 @@ pub trait NoteStore {
 
     /// Whether there is anything at `path`: a note, a folder or a link.
     fn exists(&self, path: &Path) -> bool;
+
+    /// Whether there is a folder at `path`, or a link to one.
+    fn is_folder(&self, path: &Path) -> bool;
+
+    /// Where `path` leads once its links are followed; `path` itself when it
+    /// leads nowhere.
+    fn real(&self, path: &Path) -> PathBuf;
+
+    /// What the folder at `path` holds, by name.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read.
+    fn list(&self, path: &Path) -> io::Result<Vec<Listed>>;
+
+    /// Makes a folder at `path`, and those it is in.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be made. A folder already there is no error.
+    fn create_folder(&self, path: &Path) -> io::Result<()>;
+
+    /// Moves what is at `from` to `to`, where there is nothing.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be moved; it is then where it was.
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Sends what is at `path` to the system's trash (FR-24).
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be sent; it is then where it was.
+    fn trash(&self, path: &Path) -> io::Result<()>;
 }

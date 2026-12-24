@@ -1,7 +1,6 @@
 //! The window and its webview. GUI glue: it needs a display, so it is left
 //! out of mutation testing and checked by running Notebook.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
@@ -18,9 +17,9 @@ use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix};
 use super::i18n::Strings;
 use super::ipc::{self, Message};
 use super::protocol::{self, SCHEME};
-use super::session::{Effect, Session};
-use crate::application::ports::NoteStore;
-use crate::application::settings::{Language, Theme};
+use super::session::{Effect, Session, Watched};
+use crate::application::ports::{NoteStore, Store};
+use crate::application::settings::{Language, Settings, Theme};
 
 /// The size the window opens at, in logical pixels.
 const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
@@ -29,13 +28,13 @@ const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
 /// so that a page that never answers still leaves a window to close.
 const REVEAL_ANYWAY: Duration = Duration::from_secs(5);
 
-/// Tells of the files it is given when they change on disk.
+/// Tells of the files and folders it is given when they change on disk.
 pub trait Watch {
-    /// Watches `files` from now on, and no others.
-    fn watch(&mut self, files: BTreeSet<PathBuf>);
+    /// Watches these from now on, and no others.
+    fn watch(&mut self, watched: Watched);
 }
 
-/// Makes a [`Watch`] that calls what it is given with the files that changed,
+/// Makes a [`Watch`] that calls what it is given with the paths that changed,
 /// from any thread; none when the system cannot watch files.
 pub type MakeWatch = fn(Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watch>>;
 
@@ -50,10 +49,10 @@ enum UserEvent {
 /// # Errors
 ///
 /// When the window or its webview cannot be made, with the reason.
-pub fn run<S: NoteStore + 'static>(
+pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static>(
     language: Language,
     theme: Theme,
-    mut session: Session<S>,
+    mut session: Session<S, C>,
     make_watch: MakeWatch,
 ) -> Result<(), String> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -75,7 +74,7 @@ pub fn run<S: NoteStore + 'static>(
     let mut watch = make_watch(Box::new(move |files| {
         changes.send_event(UserEvent::Changed(files)).ok();
     }));
-    let mut watched = BTreeSet::new();
+    let mut watched = Watched::default();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let effects = match event {
@@ -86,35 +85,33 @@ pub fn run<S: NoteStore + 'static>(
                 WindowEvent::CloseRequested => session.close(),
                 // For what the watcher cannot see, such as the file a link
                 // leads to.
-                WindowEvent::Focused(true) => {
-                    let files: Vec<PathBuf> = session.files().into_iter().collect();
-                    session.look(&files)
-                }
+                WindowEvent::Focused(true) => session.look_at_all(),
                 _ => return,
             },
             _ => return,
         };
-        for effect in effects {
-            match effect {
-                Effect::Tell(reply) => {
-                    webview.evaluate_script(&reply.script()).ok();
-                }
-                Effect::Reveal => {
-                    if !window.is_visible() {
-                        window.set_visible(true);
-                        webview.focus().ok();
-                    }
-                }
-                Effect::Browse(address) => open_outside(address),
-                Effect::Exit => *control_flow = ControlFlow::Exit,
+        let mut carry_out = |effect: Effect| match effect {
+            Effect::Tell(reply) => {
+                webview.evaluate_script(&reply.script()).ok();
             }
-        }
-        let files = session.files();
-        if files != watched {
+            Effect::Reveal => {
+                if !window.is_visible() {
+                    window.set_visible(true);
+                    webview.focus().ok();
+                }
+            }
+            Effect::Browse(address) => open_outside(address),
+            Effect::Exit => *control_flow = ControlFlow::Exit,
+        };
+        effects.into_iter().for_each(&mut carry_out);
+        // What came into a new folder before it was watched is looked for
+        // after, and may be another folder.
+        while session.watched() != watched {
+            watched = session.watched();
             if let Some(watch) = &mut watch {
-                watch.watch(files.clone());
+                watch.watch(watched.clone());
             }
-            watched = files;
+            session.look_at_all().into_iter().for_each(&mut carry_out);
         }
     })
 }
