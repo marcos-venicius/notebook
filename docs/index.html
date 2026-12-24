@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="meta.title">Notebook — notes in Markdown, always formatted</title>
+    <meta
+      name="description"
+      content="Notebook is a minimalist notes app for Linux. You type Markdown and always see it formatted, in plain .md files you keep in your own folder. One small Rust binary, no account and no network."
+    />
+    <link rel="canonical" href="https://marcos-venicius.github.io/notebook/" />
+    <link rel="icon" href="notebook.svg" type="image/svg+xml" />
+    <!-- How a link to the site shows when shared (FR-67). The picture is drawn
+         by scripts/og-image.sh from the window below. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Notebook" />
+    <meta property="og:url" content="https://marcos-venicius.github.io/notebook/" />
+    <meta property="og:title" content="Notebook — notes in Markdown, always formatted" />
+    <meta property="og:description" content="Notebook is a minimalist notes app for Linux. You type Markdown and always see it formatted, in plain .md files you keep in your own folder. One small Rust binary, no account and no network." />
+    <meta property="og:image" content="https://marcos-venicius.github.io/notebook/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Notebook window: the notes on the left, and a note with tasks and a table" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="pt_BR" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Notebook — notes in Markdown, always formatted" />
+    <meta name="twitter:description" content="Notebook is a minimalist notes app for Linux. You type Markdown and always see it formatted, in plain .md files you keep in your own folder. One small Rust binary, no account and no network." />
+    <meta name="twitter:image" content="https://marcos-venicius.github.io/notebook/og.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Notebook",
+        "description": "Notebook is a minimalist notes app for Linux. You type Markdown and always see it formatted, in plain .md files you keep in your own folder. One small Rust binary, no account and no network.",
+        "url": "https://marcos-venicius.github.io/notebook/",
+        "image": "https://marcos-venicius.github.io/notebook/og.png",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Linux",
+        "softwareVersion": "0.1.0",
+        "fileSize": "3.4 MB"
+      }
+    </script>
+    <meta name="theme-color" content="#f6f4f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171a1d" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="style.css" />
+    <!-- Before the first paint, so that a theme chosen before shows at once.
+         The names are the app's, repeated here because dom/site.js has not
+         arrived yet; one it no longer has leaves the desktop in charge. -->
+    <script>
+      try {
+        const theme = localStorage.getItem("notebook.site.theme");
+        if (theme === "sereno-light" || theme === "sereno-dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {
+        // Storage turned off: the desktop's palette is a fine answer.
+      }
+    </script>
+    <script type="module" src="dom/site.js"></script>
+  </head>
+  <body>
+    <header id="nav">
+      <div class="wrap">
+        <a class="brand" href="#top">
+          <img src="notebook.svg" width="26" height="26" alt="" />
+          Notebook
+        </a>
+        <nav class="nav-links">
+          <a href="#features" data-i18n="nav.features">Features</a>
+          <a href="#screens" data-i18n="nav.screens">Screenshots</a>
+          <a href="#shortcuts" data-i18n="nav.shortcuts">Shortcuts</a>
+          <a href="#how" data-i18n="nav.how">How it works</a>
+          <a href="#install" data-i18n="nav.install">Install</a>
+        </nav>
+        <div class="nav-tools">
+          <fieldset class="switch" aria-label="Language" data-i18n-label="nav.language">
+            <button type="button" data-language="en-US" aria-pressed="true">EN</button>
+            <button type="button" data-language="pt-BR" aria-pressed="false">PT</button>
+          </fieldset>
+          <div class="theme-picker">
+            <button
+              id="theme"
+              class="icon-button"
+              type="button"
+              aria-label="Theme"
+              title="Theme"
+              data-i18n-label="nav.theme"
+              aria-haspopup="true"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 3a9 9 0 0 0 0 18z" class="filled" />
+              </svg>
+            </button>
+            <div id="theme-menu" role="menu" aria-labelledby="theme" hidden>
+              <button type="button" role="menuitemradio" value="system" aria-checked="true" data-i18n="theme.system">System</button>
+              <button type="button" role="menuitemradio" value="sereno-light" aria-checked="false" data-i18n="theme.sereno-light">Sereno Light</button>
+              <button type="button" role="menuitemradio" value="sereno-dark" aria-checked="false" data-i18n="theme.sereno-dark">Sereno Dark</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section id="hero">
+        <div class="glow" aria-hidden="true"></div>
+        <div class="wrap">
+          <!-- The version and the release binary's size are written by hand,
+               since the page fetches nothing; lib/page.test.js holds the version
+               to Cargo.toml, and the size is measured again with each version
+               (FR-64). -->
+          <p class="hero-tag reveal">
+            <b>v0.1.0</b>
+            <b>3.4 MB</b>
+            <span data-i18n="hero.tag">one binary · Linux · works offline</span>
+          </p>
+          <h1 class="reveal">
+            <span data-i18n="hero.title">Notes in Markdown,</span>
+            <em data-i18n="hero.title_end">always formatted.</em>
+          </h1>
+          <p class="hero-sub reveal" data-i18n="hero.sub">
+            You type Markdown and the text takes shape as you go: no preview to switch to, no
+            source to go back to. Your notes are plain .md files, in a folder you choose.
+          </p>
+          <div class="hero-links reveal">
+            <a class="link-button primary" href="#install" data-i18n="hero.install">Install</a>
+            <a class="link-button" href="https://github.com/marcos-venicius/notebook" data-i18n="hero.source">Source code</a>
+          </div>
+          <ul class="hero-facts reveal">
+            <li data-i18n="hero.fact_files">Plain .md files</li>
+            <li data-i18n="hero.fact_save">Saves only when you ask</li>
+            <li data-i18n="hero.fact_offline">No account, no network</li>
+            <li data-i18n="hero.fact_keys">Made for the keyboard</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- The window of Notebook, whose note writes itself (FR-65): the page has it
+           whole, and dom/demo.js types it again. What a piece is typed with is in
+           data-open and data-close, and what makes a line in data-lead. -->
+      <section id="showcase">
+        <div class="wrap reveal">
+          <div class="tilt" role="img" aria-label="The Notebook window: the notes on the left, and a note with tasks and a table" data-i18n-label="showcase.label">
+            <!-- og-image: start -->
+            <div class="window">
+              <div class="w-tabs">
+                <span class="w-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M9 5v14" /></svg></span>
+                <div class="w-tab"><span class="w-tab-name" data-i18n="showcase.reading">Reading list</span><span class="w-close">×</span></div>
+                <div class="w-tab current"><span class="w-tab-name" data-i18n="showcase.garden">Kitchen garden</span><span class="w-close">×</span></div>
+                <span class="w-icon w-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg></span>
+                <span class="w-icon end"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M20 5v14M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3" /></svg></span>
+                <span class="w-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01" /></svg></span>
+                <span class="w-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></svg></span>
+              </div>
+              <div class="w-desk">
+                <div class="w-manager">
+                  <div class="w-root"><span class="w-root-name" data-i18n="showcase.root">~/Notes</span><span class="w-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM12.5 11v6M9.5 14h6" /></svg></span><span class="w-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6h6l2 2h10v10zM12 10.5v5M9.5 13h5" /></svg></span></div>
+                  <div class="w-search" data-i18n="showcase.search">Search notes and folders</div>
+                <div class="w-row folder" data-i18n="showcase.home">Home</div>
+                <div class="w-row folder" data-i18n="showcase.recipes">Recipes</div>
+                <div class="w-row folder" data-i18n="showcase.studies">Studies</div>
+                <div class="w-row" data-i18n="showcase.ideas">Ideas</div>
+                <div class="w-row current" data-i18n="showcase.garden">Kitchen garden</div>
+                <div class="w-row" data-i18n="showcase.reading">Reading list</div>
+                <div class="w-row" data-i18n="showcase.travel">Travel</div>
+                </div>
+                <div class="w-note" id="demo">
+                  <div class="w-line w-title" data-lead="# "><span data-i18n="showcase.garden">Kitchen garden</span></div>
+                  <div class="w-line"><span data-i18n="demo.the">The</span> <b data-open="**" data-close="**" data-i18n="demo.tomatoes">tomatoes</b> <span data-i18n="demo.wait">wait for the</span> <i data-open="*" data-close="*" data-i18n="demo.frost">last frost</i><span data-i18n="demo.see">; see the</span> <u data-open="[" data-close="](calendar.md)" data-i18n="demo.calendar">calendar</u><span>.</span></div>
+                  <div class="w-line w-task done" data-lead="[x] "><span data-i18n="demo.seeds">Order the seeds</span></div>
+                  <div class="w-line w-task" data-lead="[ ] "><span data-i18n="demo.fence">Mend the fence by the gate</span></div>
+                  <div class="w-table">
+                    <div class="w-blocks" hidden><span data-i18n="demo.table">Table</span><span class="w-blocks-mark">/table</span></div>
+                    <table>
+                      <tbody>
+                        <tr><th><span data-i18n="demo.plant">Plant</span></th><th><span data-i18n="demo.where">Where</span></th><th><span data-i18n="demo.watering">Watering</span></th></tr>
+                        <tr><td><span data-i18n="demo.basil">Basil</span></td><td><span data-i18n="demo.window">Kitchen window</span></td><td><span data-i18n="demo.daily">Every day</span></td></tr>
+                        <tr><td><span data-i18n="demo.rosemary">Rosemary</span></td><td><span data-i18n="demo.gate">By the gate</span></td><td><b data-open="**" data-close="**" data-i18n="demo.weekly">Once a week</b></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+              <div class="w-status"><span data-i18n="showcase.garden">Kitchen garden</span><span class="w-end" id="demo-words" data-i18n="showcase.words">36 words</span><span id="demo-word" data-i18n="showcase.word" hidden>1 word</span></div>
+            </div>
+            <!-- og-image: end -->
+            <div class="sheen" aria-hidden="true"></div>
+          </div>
+          <p class="demo-controls">
+            <button type="button" class="demo-button" id="demo-skip" data-i18n="demo.skip" hidden>Skip to the end</button>
+            <button type="button" class="demo-button" id="demo-again" data-i18n="demo.again" hidden>Write it again</button>
+          </p>
+        </div>
+      </section>
+
+      <section id="light">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="light.title">Small on purpose, and yours</h2>
+          <p class="lead reveal" data-i18n="light.lead">
+            A note is text. Writing one should not mean an account, a browser or a format
+            that only one app can read.
+          </p>
+          <div class="figures">
+            <div class="figure reveal">
+              <strong data-i18n="light.size.figure">3.4 MB</strong>
+              <span data-i18n="light.size.text">The whole app: one binary, fonts and interface included, using the webview your system already has.</span>
+            </div>
+            <div class="figure reveal">
+              <strong data-i18n="light.network.figure">0</strong>
+              <span data-i18n="light.network.text">Requests to the network. There is no account, no sync and no telemetry: your notes stay on your disk.</span>
+            </div>
+            <div class="figure reveal">
+              <strong data-i18n="light.files.figure">.md</strong>
+              <span data-i18n="light.files.text">Your notes are plain Markdown files. What Notebook does not format is kept as it was, byte for byte.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="features.title">Everything a note needs, and little else</h2>
+          <div class="cards">
+            <article class="card reveal">
+              <h3 data-i18n="features.format.title">Formatted as you type</h3>
+              <p data-i18n="features.format.text">Headings, lists, tasks, quotes, links and code take shape as you type, and the Markdown marks show only where the caret is.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.tables.title">Tables you write in</h3>
+              <p data-i18n="features.tables.text">Tab goes from cell to cell, a + adds a row or a column, and a right click inserts, aligns or deletes.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.blocks.title">A menu of blocks</h3>
+              <p data-i18n="features.blocks.text">Type / in an empty line and pick a heading, a list, a table or code, for when you do not recall the mark.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.code.title">Code in color</h3>
+              <p data-i18n="features.code.text">Inline or in blocks, colored in 14 languages, where Enter and Tab keep to the indentation.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.manager.title">Your folders, at hand</h3>
+              <p data-i18n="features.manager.text">Create, rename, drag and delete notes and folders without leaving the app. What you delete goes to the trash.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.open.title">Open by name</h3>
+              <p data-i18n="features.open.text">Ctrl+Space finds a note by its name and previews it, and Ctrl+F finds text in it, ignoring case and accents.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.zoom.title">Zoom with no limit</h3>
+              <p data-i18n="features.zoom.text">The text follows the window and, from far away, flows into columns side by side, so that you see the whole note at once.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.helix.title">Helix keys, if you want</h3>
+              <p data-i18n="features.helix.text">NORMAL, INSERT and SELECT modes with a short list of motions, off until you turn them on in the settings.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="screens">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="screens.title">See it at work</h2>
+          <div class="shots">
+            <figure class="reveal">
+              <div class="tilt"><img src="shots/open.png" width="1200" height="760" alt="Opening a note by its name, with a preview" data-i18n-alt="screens.open" loading="lazy" /><div class="sheen" aria-hidden="true"></div></div>
+              <figcaption data-i18n="screens.open">Opening a note by its name, with a preview</figcaption>
+            </figure>
+            <figure class="reveal">
+              <div class="tilt"><img src="shots/blocks.png" width="1200" height="760" alt="The menu of blocks, one / away" data-i18n-alt="screens.blocks" loading="lazy" /><div class="sheen" aria-hidden="true"></div></div>
+              <figcaption data-i18n="screens.blocks">The menu of blocks, one / away</figcaption>
+            </figure>
+            <figure class="reveal">
+              <div class="tilt"><img src="shots/code.png" width="1200" height="760" alt="Code, colored by its language" data-i18n-alt="screens.code" loading="lazy" /><div class="sheen" aria-hidden="true"></div></div>
+              <figcaption data-i18n="screens.code">Code, colored by its language</figcaption>
+            </figure>
+            <figure class="reveal">
+              <div class="tilt"><img src="shots/columns.png" width="1200" height="760" alt="Zoomed out, the whole note in columns" data-i18n-alt="screens.columns" loading="lazy" /><div class="sheen" aria-hidden="true"></div></div>
+              <figcaption data-i18n="screens.columns">Zoomed out, the whole note in columns</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="shortcuts">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="shortcuts.title">Hands on the keyboard</h2>
+          <p class="lead reveal" data-i18n="shortcuts.lead">The ones used most. F1 explains everything the app does, and has a search.</p>
+          <div class="keys reveal">
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+N</kbd><kbd data-keys>Ctrl+W</kbd></span><span data-i18n="shortcuts.new">New note and close it</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Space</kbd></span><span data-i18n="shortcuts.open">Open a note</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Shift+E</kbd></span><span data-i18n="shortcuts.manager">Note manager</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+S</kbd></span><span data-i18n="shortcuts.save">Save</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+B</kbd><kbd data-keys>Ctrl+I</kbd></span><span data-i18n="shortcuts.bold">Bold and italic</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+E</kbd><kbd data-keys>Ctrl+K</kbd></span><span data-i18n="shortcuts.code">Inline code and link</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+F</kbd></span><span data-i18n="shortcuts.find">Find in the note</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Z</kbd><kbd data-keys>Ctrl+Y</kbd></span><span data-i18n="shortcuts.undo">Undo and redo</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl++</kbd><kbd data-keys>Ctrl+-</kbd></span><span data-i18n="shortcuts.zoom">Zoom in and out</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Alt+W</kbd></span><span data-i18n="shortcuts.wide">Full width</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="how.title">How it works</h2>
+          <ol class="steps">
+            <li class="reveal">
+              <h3 data-i18n="how.file.title">The file is the note</h3>
+              <p data-i18n="how.file.text">What you edit is the Markdown text itself, not a copy turned into something else, so nothing is lost on the way back.</p>
+            </li>
+            <li class="reveal">
+              <h3 data-i18n="how.marks.title">Marks are hidden, not removed</h3>
+              <p data-i18n="how.marks.text">They are drawn away while the caret is elsewhere, and come back where you edit.</p>
+            </li>
+            <li class="reveal">
+              <h3 data-i18n="how.save.title">Saved whole or not at all</h3>
+              <p data-i18n="how.save.text">A note is written in full to a new file, and only then takes the old one's place. A crash leaves one or the other.</p>
+            </li>
+            <li class="reveal">
+              <h3 data-i18n="how.outside.title">It notices other programs</h3>
+              <p data-i18n="how.outside.text">A note changed or deleted by another program says so, and offers to reload.</p>
+            </li>
+          </ol>
+          <p class="stack reveal" data-i18n="how.stack">One Rust binary on tao and wry, using the system's webview, with an editor built on CodeMirror 6.</p>
+        </div>
+      </section>
+
+      <section id="install">
+        <div class="wrap">
+          <h2 class="reveal" data-i18n="install.title">Install</h2>
+          <p class="install-sub reveal" data-i18n="install.sub">On Linux, built from the source and ending in your launcher.</p>
+          <ol class="steps">
+            <li class="reveal">
+              <h3 data-i18n="install.libraries.title">The libraries</h3>
+              <p data-i18n="install.libraries.text">The window is the system's WebKitGTK view. To build, its development files, and Rust through rustup: the repository pins its version, which rustup fetches by itself.</p>
+              <pre class="shell"><span class="prompt">$ </span>sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev pkg-config</pre>
+            </li>
+            <li class="reveal">
+              <h3 data-i18n="install.build.title">Build and install</h3>
+              <p data-i18n="install.build.text">install.sh builds in release mode and installs the binary, its icon and a desktop entry under ~/.local, or wherever PREFIX says.</p>
+              <pre class="shell"><span class="prompt">$ </span>git clone https://github.com/marcos-venicius/notebook.git
+<span class="prompt">$ </span>cd notebook
+<span class="prompt">$ </span>./install.sh</pre>
+            </li>
+            <li class="reveal">
+              <h3 data-i18n="install.open.title">Write</h3>
+              <p data-i18n="install.open.text">From the launcher or a terminal. The first run asks where to keep your notes. uninstall.sh takes it all away again, and leaves your notes and settings alone.</p>
+              <pre class="shell"><span class="prompt">$ </span>notebook</pre>
+            </li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <footer id="footer">
+      <div class="wrap">
+        <span class="brand small"><img src="notebook.svg" width="18" height="18" alt="" /> Notebook</span>
+        <span data-i18n="footer.fonts">Set in Inter, Literata and JetBrains Mono. Nothing on this page is fetched from elsewhere.</span>
+      </div>
+    </footer>
+  </body>
+</html>

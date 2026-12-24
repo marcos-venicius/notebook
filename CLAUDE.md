@@ -30,8 +30,8 @@ next session. When code and `REQUIREMENTS.md` disagree, stop and ask which one i
 
 **English everywhere in the repository.** Code, identifiers, comments, commit messages,
 documentation, test names and log messages are written in US English. The only
-Portuguese in the repository is in the pt-BR translation file of the app's UI strings, which
-has an en-US twin keyed alike.
+Portuguese in the repository is in the pt-BR translation files of the app's UI strings and of the
+website (`docs/i18n/`), each with an en-US twin keyed alike.
 
 **The repository is public.** Nothing private goes into it: no link that only the user can open
 (artifacts, private documents, boards), no credential, no personal data.
@@ -108,10 +108,11 @@ status 3 (timeouts, nothing missed) for that reason.
 same bytes (FR-12), over a set of real and awkward Markdown files.
 
 The GUI glue is the one exception, because it needs a display: `src/main.rs`,
-`src/presentation/window.rs` and the page's DOM code under `src/presentation/page/dom/`. It is
-excluded from mutation (as is `page/vendor/`, which is not our code), checked by running Notebook in the real session, and kept thin: any
+`src/presentation/window.rs`, the page's DOM code under `src/presentation/page/dom/` and the
+website's under `docs/dom/`. It is excluded from mutation (as is `page/vendor/`, which is not our
+code), checked by running Notebook in the real session (the website, in a browser), and kept thin: any
 decision that can be made without a window or the DOM goes in a tested module
-(`src/presentation/*.rs`, `src/presentation/page/lib/`).
+(`src/presentation/*.rs`, `src/presentation/page/lib/`, `docs/lib/`).
 
 **No surviving mutant in changed code.** A surviving mutant means a missing or weak test:
 strengthen the test, do not delete the mutant. If a mutant is truly equivalent (the
@@ -171,7 +172,8 @@ GUI changes are also checked in the real session, on Wayland (COSMIC), not under
 
 Every change a user would notice gets a line under `## Unreleased` in `CHANGELOG.md`, in the
 same commit, written for the user, not about the code. A release is made only when the user
-asks for it.
+asks for it. The version is then set in `Cargo.toml` and on the website, with the binary's size
+measured again (`docs/index.html`: the top, the structured data and the figures; `docs/i18n/`).
 
 ## Progress
 
@@ -186,6 +188,7 @@ names at least one requirement that exists in `REQUIREMENTS.md`. `category` is o
   milestone of the feature it fixes, and its row starts as `doing`;
 - `refactor`: a change in how the code is built, with nothing new for the user;
 - `docs`: the README and other documentation;
+- `website`: the project website in `docs/`;
 - `packaging`: installing Notebook (install scripts, desktop entry, icon);
 - `tooling`: the development tools and checks (hooks, scripts, generators, formatters);
 - `ci`: the pipeline and the releases.
@@ -299,6 +302,10 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   `questions.js` what is offered; `page/dom/manager.js` only places the rows and listens.
   After a change, Rust answers with what was done, then the new list, then the tabs, in that order,
   since each is read with the one before it already known.
+- **How the website is built**: `docs/` is csview's site adapted. `docs/lib/page.test.js` holds it to the
+  app: version, shortcuts, palettes, fonts, translations. The note that writes itself is in the
+  HTML whole; `docs/lib/writing.js` says what shows at each key and `docs/dom/demo.js` draws it. After
+  a change to that window, run `scripts/og-image.sh`.
 - **Tests of the trash** (`tests/trash.rs`) run themselves again as a child process with another
   `HOME`, so that they never reach the user's trash.
 - The module layout above is the target. Before adding a module, crate or folder that does not

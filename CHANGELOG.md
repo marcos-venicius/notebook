@@ -44,3 +44,5 @@ this file is the record of how it got there.
 - `notebook` hands the terminal back at once; `--foreground` keeps it attached.
 - `install.sh` builds and installs Notebook, with its icon and its entry in the launcher, and
   `uninstall.sh` removes them, leaving your notes and settings alone.
+- Notebook has a website, in English and Portuguese, at
+  <https://marcos-venicius.github.io/notebook/>.

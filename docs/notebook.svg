@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Notebook</title>
+  <rect width="256" height="256" rx="56" ry="56" fill="#1f6feb"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M 84 52 H 172 A 20 20 0 0 1 192 72 V 184 A 20 20 0 0 1 172 204 H 84 A 20 20 0 0 1 64 184 V 72 A 20 20 0 0 1 84 52 Z M 128 52 V 132 L 146 116 L 164 132 V 52 Z"/>
+</svg>

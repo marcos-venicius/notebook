@@ -164,11 +164,11 @@ fi
 
 js_changed=()
 while IFS= read -r file; do
-  # page/dom/ is the page's DOM glue, kept thin and checked by running
-  # Notebook (CLAUDE.md, "Tests and mutation testing"). page/vendor/ is the
-  # editor's library, which is not our code.
+  # page/dom/ is the page's DOM glue, and docs/dom/ the site's, kept thin and
+  # checked by running them (CLAUDE.md, "Tests and mutation testing").
+  # page/vendor/ is the editor's library, which is not our code.
   if [[ -f ${file} && ${file} == *.js && ${file} != *.test.js &&
-    ${file} != */page/dom/* && ${file} != */page/vendor/* ]]; then
+    ${file} != */page/dom/* && ${file} != docs/dom/* && ${file} != */page/vendor/* ]]; then
     js_changed+=("${file}")
   fi
 done <<<"${changed}"

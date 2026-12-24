@@ -9,6 +9,8 @@ choose, and Notebook only saves when you ask.
 One small Rust binary for Linux. It draws with the system's own webview: no browser bundled, and
 nothing is ever sent to or fetched from the network.
 
+See it at <https://marcos-venicius.github.io/notebook/>.
+
 ## Features
 
 - **Always formatted.** Headings, bold, italic, underline, links, lists, tasks, quotes,

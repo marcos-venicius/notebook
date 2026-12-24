@@ -7,7 +7,7 @@ no switch between an editor and a preview. Linux only for now.
 The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
 family as `mark` and `csview`.
 
-What is still to be decided is in section 13.
+What is still to be decided is in section 14.
 
 ---
 
@@ -455,7 +455,26 @@ and every shortcut of section 10 work the same in both.
 - **FR-49** In NORMAL the Markdown marks stay hidden, so the text does not shift as the caret
   moves over it. In INSERT they show as in FR-04.
 
-## 12. Out of scope
+## 12. Website
+
+- **FR-64** The project has a website, in `docs/`, at `https://marcos-venicius.github.io/notebook/`
+  (GitHub Pages, from `docs/` on `main`). It says what Notebook does, shows screenshots of the app
+  with invented notes, its main shortcuts, how it works and how to install it, with the version and
+  the size of the release binary at the top. It is plain files with no build step, whole without
+  JavaScript, and fetches nothing from elsewhere. The modes of Helix are one of the features, said
+  to be optional.
+- **FR-65** At the top, Notebook's window writes a note by itself, once, when it comes into view: the
+  marks turn into a heading, bold, italic, a link and tasks as they are typed, and `/table` makes a
+  table. A button skips to the end, and then writes it again. For who asks for less motion, the note
+  is there whole and still.
+- **FR-66** The site has the app's themes (the desktop's, Sereno Light and Sereno Dark) and languages
+  (pt-BR when the browser prefers Portuguese, en-US otherwise), chosen at the top and kept in the
+  browser. Images lean toward the mouse, and content appears as the page is scrolled, unless less
+  motion is asked for.
+- **FR-67** Search engines and shared links get a title, a description, structured data, `robots.txt`,
+  a sitemap and a picture of the window (`docs/og.png`, 1200 by 630).
+
+## 13. Out of scope
 
 - Any Helix key not listed in FR-47: counts, registers, multiple cursors, macros, `:` commands
 - A source view or a preview mode
@@ -466,6 +485,6 @@ and every shortcut of section 10 work the same in both.
 - Sync, accounts and collaboration
 - Images and formulas as formatted content (FR-12 keeps them intact)
 
-## 13. Open items
+## 14. Open items
 
 None.
