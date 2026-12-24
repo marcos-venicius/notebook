@@ -47,6 +47,12 @@ impl Strings {
             })
     }
 
+    /// Every text, by its key.
+    #[must_use]
+    pub const fn texts(&self) -> &HashMap<String, String> {
+        &self.texts
+    }
+
     /// Every key, in no particular order.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.texts.keys().map(String::as_str)

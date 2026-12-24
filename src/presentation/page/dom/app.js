@@ -3,54 +3,77 @@
 // (presentation/session.rs).
 
 import { translator } from "../lib/i18n.js";
-import { actionOf } from "../lib/shortcuts.js";
+import { actionOf, keysOf } from "../lib/shortcuts.js";
+import { wordsIn } from "../lib/words.js";
+import { percentOf, wheelSteps } from "../lib/zoom.js";
 import { Ask } from "./ask.js";
 import { Bar } from "./bar.js";
 import { CloseQuestion } from "./closing.js";
 import { Editor, Preview } from "./editor.js";
+import { FindBar } from "./find.js";
+import { HelpScreen } from "./help.js";
 import { Manager } from "./manager.js";
 import { Menu } from "./menu.js";
 import { Opener } from "./opener.js";
+import { scroller } from "./scroller.js";
+import { SettingsScreen } from "./settings.js";
 import { TabStrip } from "./tabs.js";
 import { Welcome } from "./welcome.js";
 
 const $ = (id) => document.getElementById(id);
-const t = translator(JSON.parse($("strings").textContent));
+const shortcuts = JSON.parse($("shortcuts").textContent);
+let translate = translator(JSON.parse($("strings").textContent));
+const t = (key, values) => translate(key, values);
+let collator;
+const compare = (a, b) => collator.compare(a, b);
 
-for (const element of document.querySelectorAll("[data-i18n]")) {
-  element.textContent = t(element.dataset.i18n);
-}
-for (const element of document.querySelectorAll("[data-i18n-placeholder]")) {
-  element.placeholder = t(element.dataset.i18nPlaceholder);
-}
-for (const element of document.querySelectorAll("[data-i18n-label]")) {
-  const label = t(element.dataset.i18nLabel);
-  element.setAttribute("aria-label", label);
-  if (element.tagName === "BUTTON") {
-    const { shortcut } = element.dataset;
-    element.title = shortcut ? `${label} (${shortcut})` : label;
+/** Puts the interface text in place, in the page's language. */
+function putTexts() {
+  collator = new Intl.Collator(document.documentElement.lang, { numeric: true });
+  for (const element of document.querySelectorAll("[data-i18n]")) {
+    element.textContent = t(element.dataset.i18n);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-placeholder]")) {
+    element.placeholder = t(element.dataset.i18nPlaceholder);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-label]")) {
+    const label = t(element.dataset.i18nLabel);
+    element.setAttribute("aria-label", label);
+    if (element.tagName === "BUTTON") {
+      const { shortcut } = element.dataset;
+      element.title = shortcut ? `${label} (${keysOf(shortcuts, shortcut).at(-1)})` : label;
+    }
   }
 }
+putTexts();
 
 const send = (message) => window.ipc.postMessage(JSON.stringify(message));
 
 /** The tabs, as Rust last sent them, and the one on screen. */
 let tabs = [];
 let active = null;
+/** How the manager was, until it is so again. */
+let kept = null;
 /** What failed last in each tab, by its id, until it is closed or works. */
 const failures = new Map();
 
 const styleNonce = document.querySelector('meta[name="style-nonce"]').content;
 const menu = new Menu();
 const editor = new Editor($("note"), {
-  label: t("note.label"),
   t,
   menu,
+  shortcuts,
   blockNames: JSON.parse($("block-names").textContent),
   styleNonce,
   openLink: (address) => send({ type: "open_link", address }),
   onModified: (id, modified) => send({ type: "modified", id, modified }),
+  onChange: () => {
+    find.draw();
+    laterStatus();
+    laterRemember();
+  },
 });
+const find = new FindBar(editor);
 const strip = new TabStrip($("tabs-list"), t, send);
 const closing = new CloseQuestion(t, (choice, ids) => {
   const saved = choice === "save" ? ids : [];
@@ -67,7 +90,6 @@ const bar = new Bar(t, (action) => {
   editor.focus();
 });
 
-const { compare } = new Intl.Collator(document.documentElement.lang, { numeric: true });
 const openNote = (path) => {
   send({ type: "open_note", path });
   editor.focus();
@@ -97,20 +119,99 @@ const opener = new Opener(t, compare, {
 });
 const welcome = new Welcome(t, (folder) => send({ type: "use_folder", folder }));
 
+const settings = new SettingsScreen(t, send);
+const help = new HelpScreen(t, shortcuts);
+
+/** Calls `run` once, `wait` milliseconds after the last time it was asked for. */
+function settled(run, wait) {
+  let timer = 0;
+  return () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, wait);
+  };
+}
+
+/** The status line (FR-39): where the note is, and its words or its zoom. */
+function drawStatus() {
+  const { folder, name } = active;
+  $("status-name").textContent = [...folder.split("/").filter(Boolean), name].join(" / ");
+  if (editor.zoom === 0) {
+    const count = wordsIn(editor.textOf(active.id));
+    $("status-count").textContent = count === 1 ? t("status.word") : t("status.words", { count });
+  } else {
+    $("status-count").textContent = `${percentOf(editor.zoom)}%`;
+  }
+}
+const laterStatus = settled(drawStatus, 150);
+
+/** Rust is told how everything is on screen as it changes, to bring it back (FR-56). */
+let remembered = "";
+const laterRemember = settled(() => {
+  if (active) {
+    const views = { manager: manager.view(), tabs: editor.views() };
+    const size = [window.innerWidth, window.innerHeight];
+    const now = JSON.stringify({ views, size });
+    if (now !== remembered) {
+      remembered = now;
+      send({ type: "remember", ...views });
+    }
+  }
+}, 250);
+for (const type of ["scroll", "keyup", "pointerup", "wheel", "resize"]) {
+  window.addEventListener(type, laterRemember, true);
+}
+
+function setZoom(zoom) {
+  editor.setZoom(zoom);
+  drawStatus();
+  laterRemember();
+}
+
 function fail(id, text) {
   if (text === undefined) {
     failures.delete(id);
   } else {
     failures.set(id, text);
   }
-  bar.draw(active, failures.get(active.id));
+  // As the app opens, notes come before their tabs.
+  if (active) {
+    bar.draw(active, failures.get(active.id));
+  }
 }
 
 const replies = {
+  settings({ language, theme, strings }) {
+    const root = document.documentElement;
+    if (theme === "system") {
+      delete root.dataset.theme;
+    } else {
+      root.dataset.theme = theme;
+    }
+    settings.draw({ language, theme });
+    if (strings) {
+      translate = translator(strings);
+      root.lang = language;
+      putTexts();
+      if (active) {
+        // The tabs, which are drawn again, come right after.
+        manager.draw();
+        find.draw();
+        bar.draw(active, failures.get(active.id));
+      }
+    }
+  },
+  restored({ manager: view, tabs: views }) {
+    manager.restore(view);
+    for (const { id, view } of views) {
+      editor.restore(id, view);
+    }
+    kept = view;
+  },
   welcome: ({ folder }) => welcome.show(folder),
-  no_folder: ({ reason }) => welcome.refuse(reason),
+  no_folder: ({ reason }) => (settings.open ? settings : welcome).refuse(reason),
   tree({ folder, entries }) {
     welcome.hide();
+    settings.setFolder(folder);
     manager.setEntries(folder, entries);
     opener.setEntries(entries);
   },
@@ -138,11 +239,15 @@ const replies = {
     editor.show(id);
     strip.draw(tabs, id);
     bar.draw(active, failures.get(id));
-    $("status-name").textContent = active.name;
+    drawStatus();
+    find.draw();
     manager.setTabs(tabs, active);
     if (starts) {
+      // Showing the first note selected it.
+      manager.restore(kept);
       editor.focus();
     }
+    laterRemember();
   },
   saved({ id }) {
     editor.saved(id);
@@ -173,23 +278,65 @@ const actions = {
   close: () => send({ type: "close_tab", id: active.id }),
   next: () => strip.step(1),
   previous: () => strip.step(-1),
+  find: () => find.show(),
+  zoom_in: () => setZoom(editor.zoom + 1),
+  zoom_out: () => setZoom(editor.zoom - 1),
+  zoom_reset: () => setZoom(0),
+  settings: () => settings.show(),
+  help: () => help.show(),
 };
+/** Those that go on while their key is held. */
+const REPEATED = ["next", "previous", "zoom_in", "zoom_out"];
 $("tabs-new").addEventListener("click", actions.new);
+// Every box that scrolls, but the notes, does it by code (dom/scroller.js).
+for (const id of ["tree", "blocks", "opener-found"]) {
+  scroller($(id));
+}
+for (const dialog of document.querySelectorAll(".dialog")) {
+  scroller(dialog, { keys: dialog });
+}
+scroller($("help").querySelector("nav"));
+scroller($("help-pane"), { keys: $("help") });
+
 $("manager-toggle").addEventListener("click", actions.manager);
+$("help-open").addEventListener("click", actions.help);
+$("settings-open").addEventListener("click", actions.settings);
+
+/** The wheel left over from the last turn. */
+let rest = 0;
+$("note").addEventListener(
+  "wheel",
+  (event) => {
+    if (event.ctrlKey || editor.page.count > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      const turned = wheelSteps(rest, event);
+      rest = turned.rest;
+      if (turned.steps !== 0) {
+        if (event.ctrlKey) {
+          setZoom(editor.zoom + turned.steps);
+        } else {
+          editor.page.turn(turned.steps < 0);
+        }
+      }
+    }
+  },
+  { capture: true, passive: false },
+);
 // The system's menu never opens: its "Reload" would lose every note.
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 // Captured, so that the editor does not see them first.
 document.addEventListener(
   "keydown",
   (event) => {
-    const action = actionOf(event);
+    const action = actionOf(shortcuts, event);
     if (action) {
       event.preventDefault();
       event.stopPropagation();
       if (
         active &&
-        ![closing, ask, opener].some((modal) => modal.open) &&
-        !(event.repeat && action !== "next" && action !== "previous")
+        ![closing, ask, opener, settings, help].some((modal) => modal.open) &&
+        !(event.repeat && !REPEATED.includes(action))
       ) {
         actions[action]();
       }
@@ -197,6 +344,13 @@ document.addEventListener(
   },
   true,
 );
+
+// Esc in the note closes the search too, unless a cell or a menu had a use for it.
+$("note").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && find.open && !event.defaultPrevented) {
+    find.hide();
+  }
+});
 
 // The window waits hidden for this, so it never shows a page half drawn.
 document.fonts.ready.then(() => send({ type: "ready" }));

@@ -84,6 +84,11 @@ impl<S: NoteStore> Desk<S> {
         }
     }
 
+    /// Calls new notes `untitled` from now on.
+    pub fn call_new(&mut self, untitled: String) {
+        self.untitled = untitled;
+    }
+
     /// Where notes are kept.
     #[must_use]
     pub fn folder(&self) -> &Path {

@@ -6,7 +6,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::ports::{Listed, NoteStore, Store};
-use super::settings::Settings;
 use crate::domain::places::moved;
 
 /// Notes in memory, which can refuse to be read and written.
@@ -159,23 +158,25 @@ impl NoteStore for &Memory {
     }
 }
 
-/// Settings in memory, which can refuse to be written.
+/// A value in memory, such as the settings, which can refuse to be written.
 #[derive(Debug, Default)]
-pub struct Kept {
-    pub value: RefCell<Settings>,
+pub struct Kept<T> {
+    pub value: RefCell<T>,
     pub refuses: Cell<bool>,
+    pub writes: Cell<usize>,
 }
 
-impl Store<Settings> for Kept {
-    fn load(&self) -> Settings {
+impl<T: Clone> Store<T> for &Kept<T> {
+    fn load(&self) -> T {
         self.value.borrow().clone()
     }
 
-    fn save(&self, value: &Settings) -> io::Result<()> {
+    fn save(&self, value: &T) -> io::Result<()> {
         if self.refuses.get() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         *self.value.borrow_mut() = value.clone();
+        self.writes.set(self.writes.get() + 1);
         Ok(())
     }
 }

@@ -88,6 +88,26 @@ export class Manager {
     this.tree.focus();
   }
 
+  /** How it is, to be brought back another day (FR-56). */
+  view() {
+    return {
+      open: this.isOpen,
+      scroll: Math.round(this.tree.scrollTop),
+      selected: this.selected,
+      folders: this.entries.filter(({ path }) => this.open.has(path)).map(({ path }) => path),
+    };
+  }
+
+  /** Goes back to how it was, with the focus left where it is. */
+  restore({ open, scroll, selected, folders }) {
+    this.open = new Set(folders);
+    this.selected = this.entries.some(({ path }) => path === selected) ? selected : this.selected;
+    $("manager").hidden = !open;
+    $("manager-toggle").ariaExpanded = String(open);
+    this.draw();
+    this.tree.scrollTop = scroll;
+  }
+
   /** Takes what the notes folder, called `root`, holds. */
   setEntries(root, entries) {
     this.root = root;

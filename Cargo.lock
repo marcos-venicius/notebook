@@ -1190,6 +1190,7 @@ name = "notebook"
 version = "0.1.0"
 dependencies = [
  "gio",
+ "gtk",
  "notify",
  "serde",
  "serde_json",

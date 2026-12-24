@@ -416,9 +416,12 @@ button:focus-visible {
   white-space: nowrap;
 }
 
-#manager .search {
+.search {
   position: relative;
   flex: none;
+}
+
+#manager .search {
   margin: 0 12px 8px;
 }
 
@@ -472,7 +475,7 @@ input::placeholder {
   flex: 1;
   min-height: 0;
   padding: 0 8px;
-  overflow: hidden auto;
+  overflow: hidden;
   outline: none;
 }
 
@@ -523,7 +526,8 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 }
 
 .row b,
-#opener-list b {
+#opener-list b,
+#help b {
   color: var(--accent);
   font-weight: 600;
 }
@@ -695,7 +699,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 #blocks {
   width: 290px;
   max-height: calc(100vh - 16px);
-  overflow: hidden auto;
+  overflow: hidden;
 }
 
 #blocks .menu-item[aria-selected="true"] {
@@ -799,6 +803,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 #bar[hidden],
 #bar-close[hidden],
 #manager[hidden],
+#find[hidden],
 #menu[hidden],
 #blocks[hidden],
 #welcome[hidden],
@@ -821,7 +826,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   padding: 20px;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--edge);
   border-radius: 12px;
   background: var(--bg);
@@ -887,7 +892,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 #opener-found {
   min-height: 0;
   padding: 8px;
-  overflow: hidden auto;
+  overflow: hidden;
   border-right: 1px solid var(--edge);
 }
 
@@ -930,10 +935,329 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   padding: 24px 28px;
 }
 
+/* The bar of a box scrolled by code, over its right edge while the pointer is
+   there (dom/scroller.js). Nothing on the page is scrolled by WebKitGTK, which
+   draws the text of what it scrolls heavier than the rest. */
+.scroller-thumb {
+  position: fixed;
+  z-index: 40;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--dim);
+  opacity: 0.45;
+}
+
+.scroller-thumb:hover,
+.scroller-thumb.dragging {
+  opacity: 0.7;
+}
+
+.scroller-thumb[hidden] {
+  display: none;
+}
+
+/* The settings (FR-43). */
+#settings .dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+
+#settings header,
+#help header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#settings h2,
+#help h2 {
+  margin: 0;
+}
+
+#settings fieldset {
+  min-width: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+#settings legend,
+#settings-form label {
+  display: block;
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
+#settings-form {
+  margin-top: 18px;
+}
+
+#settings .choices {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+#settings .choices label {
+  flex: 1;
+}
+
+/* The choice itself: the button of the system is only out of sight. */
+#settings .choices input {
+  position: absolute;
+  opacity: 0;
+}
+
+#settings .choices span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border-radius: 5px;
+}
+
+#settings .choices span:hover {
+  background: var(--strong);
+}
+
+#settings .choices input:checked + span {
+  background: var(--selection);
+  font-weight: 600;
+}
+
+#settings .choices input:focus-visible + span {
+  outline: 2px solid var(--accent);
+}
+
+#settings .buttons {
+  margin: 0;
+}
+
+#settings-folder {
+  flex: 1;
+  height: 36px;
+  padding: 0 10px;
+}
+
+#settings-said {
+  min-height: 1.5em;
+  margin-top: 6px;
+}
+
+#settings-said.problem {
+  color: var(--warning);
+}
+
+/* The help (FR-44): the subjects beside what the one picked has. */
+#help .dialog {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: 230px 1fr;
+  width: min(840px, calc(100vw - 32px));
+  height: min(644px, calc(100vh - 32px));
+  padding: 0;
+  overflow: hidden;
+}
+
+#help header {
+  grid-column: 1 / -1;
+  padding: 8px 12px 8px 20px;
+  border-bottom: 1px solid var(--edge);
+}
+
+#help nav {
+  min-height: 0;
+  padding: 14px 10px;
+  overflow: hidden;
+  border-right: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+#help .search {
+  margin-bottom: 10px;
+}
+
+#help-search,
+#find-text {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 30px;
+}
+
+.subject {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  margin-bottom: 2px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-weight: 500;
+  text-align: left;
+}
+
+.subject:hover {
+  background: var(--strong);
+}
+
+.subject[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.subject.none {
+  color: var(--dim);
+}
+
+.subject .count {
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+#help-pane {
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 26px;
+  overflow: hidden;
+}
+
+#help h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#help h4 {
+  margin: 14px 0 4px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#help-intro {
+  margin: 0 0 8px;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 36px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--strong);
+}
+
+/* The last one, also of each subject a search found something in. */
+.entry:has(+ h4),
+.entry:last-child {
+  border-bottom: 0;
+}
+
+.entry .what {
+  min-width: 0;
+}
+
+.entry .detail {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.ways {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  white-space: pre;
+}
+
+.way-key,
+.way-type {
+  padding: 1px 6px;
+  border: 1px solid var(--dim);
+  border-radius: 4px;
+  color: var(--soft);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.way-type {
+  border-color: transparent;
+  background: var(--strong);
+}
+
+.way-words {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+#help .ways .found {
+  border-color: var(--accent);
+  background: var(--selection);
+  color: var(--fg);
+}
+
+/* The search in the note (FR-11), over the top right of the page. */
+#sheet {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#find {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 36px);
+  padding: 7px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+#find .search {
+  flex: 0 1 200px;
+}
+
+#find-count {
+  min-width: 86px;
+  padding: 0 8px;
+  color: var(--soft);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+#note .cm-content .found {
+  border-radius: 2px;
+  background: var(--selection);
+}
+
+#note .cm-content .found.current {
+  background: var(--accent);
+  color: var(--bg);
+}
+
 /* The note. The library styles its own parts; what is under #note here wins
    over it. Sizes are in em, so that the zoom only has to change one. */
 #note,
 #preview {
+  position: relative;
   flex: 1;
   min-height: 0;
   font-family: var(--serif);
@@ -954,7 +1278,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 }
 
 :is(#note, #preview) .cm-scroller {
-  overflow-x: hidden;
+  overflow: hidden;
   font-family: inherit;
   line-height: inherit;
 }
@@ -967,7 +1291,50 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   min-width: 0;
   max-width: 38em;
   margin: 0 auto;
-  padding: 2.5em 2.2em 50vh;
+  padding: 2.5em min(2.2em, 12vw) 50vh;
+}
+
+/* One column, or several beside each other (FR-37). Each is a window on the
+   whole note, which dom/columns.js sizes and scrolls. */
+.column {
+  height: 100%;
+}
+
+#note.many {
+  display: flex;
+  gap: 4em;
+  justify-content: center;
+  padding: 24px 2.2em;
+  overflow: hidden;
+}
+
+/* Clear of the search bar. */
+#note.many:has(+ #find:not([hidden])) {
+  padding-top: 76px;
+}
+
+.many .column {
+  flex: none;
+  overflow: hidden;
+}
+
+/* Has a column drawn again, for a frame (dom/columns.js). */
+.many .fresh {
+  will-change: transform;
+}
+
+#note.many :where(.column > .cm-editor) {
+  height: var(--tall);
+}
+
+#note.many :where(.column > .cm-editor > .cm-scroller) {
+  overflow: hidden;
+}
+
+#note.many :where(.column > .cm-editor > .cm-scroller > .cm-content) {
+  max-width: none;
+  /* Room for the last lines to be scrolled to the top of a column. */
+  padding: 0 0 100vh;
 }
 
 #preview .cm-content {
@@ -1169,7 +1536,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
    that adds a column is beside it, in the page's margin. */
 :is(#note, #preview) .table {
   position: relative;
-  padding: 0.3em 0 38px;
+  padding: 0.3em 0 2.1em;
 }
 
 #preview .table {
@@ -1264,7 +1631,7 @@ body:has(#menu:not([hidden])) #note .cell.open {
   background: var(--panel);
   color: var(--soft);
   font-family: var(--sans);
-  font-size: 16px;
+  font-size: 0.9em;
   line-height: 1;
   opacity: 0;
 }
@@ -1279,26 +1646,38 @@ body:has(#menu:not([hidden])) #note .cell.open {
 
 #note .add-column {
   top: 0.3em;
-  right: -34px;
-  bottom: 38px;
-  width: 26px;
+  right: -2.1em;
+  bottom: 2.35em;
+  width: 1.6em;
 }
 
 #note .add-row {
   right: 0;
-  bottom: 6px;
+  bottom: 0.4em;
   left: 0;
-  height: 26px;
+  height: 1.6em;
 }
 
 #status {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   height: 28px;
   padding: 0 14px;
   border-top: 1px solid var(--edge);
   background: var(--line);
   color: var(--soft);
   font-size: 12px;
+}
+
+#status-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#status-count {
+  flex: none;
 }

@@ -13,6 +13,8 @@ export function blockMenu(t, names) {
   const element = document.getElementById("blocks");
   let blocks = [];
   let at = 0;
+  /** The view that showed them, since a note may have several (columns.js). */
+  let owner = null;
 
   const select = (index) => {
     at = index;
@@ -61,6 +63,10 @@ export function blockMenu(t, names) {
   };
 
   const draw = (view) => {
+    if (!view.hasFocus && view !== owner) {
+      return;
+    }
+    owner = view;
     const next = view.hasFocus ? offered(view.state, names) : [];
     if (next.map(({ name }) => name).join() !== blocks.map(({ name }) => name).join()) {
       blocks = next;

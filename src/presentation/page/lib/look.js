@@ -212,11 +212,13 @@ export function lookOf(state, ranges) {
  * hidden left out, and the styles of each. For a table's cell, which is drawn
  * without the library while it is not being edited.
  *
+ * @param {{ from: number, to: number, name: string }[]} found more styles, of
+ *   what a search found
  * @returns {{ from: number, to: number, names: string[] }[]}
  */
-export function piecesOf(state) {
+export function piecesOf(state, found = []) {
   const to = state.doc.length;
-  const looks = lookOf(state, [{ from: 0, to }]);
+  const looks = [...lookOf(state, [{ from: 0, to }]), ...found];
   const cuts = [...new Set([0, to, ...looks.flatMap((look) => [look.from, look.to])])];
   cuts.sort((a, b) => a - b);
   return cuts.slice(1).flatMap((end, index) => {

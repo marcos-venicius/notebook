@@ -1,0 +1,192 @@
+// The help (FR-44): what each subject has, and the search over them, which
+// ignores case, accents and spaces and marks what matched. Adapted from
+// csview. The texts are in the translation files, under `help.`.
+
+import { folded } from "./search.js";
+import { keysOf } from "./shortcuts.js";
+
+/**
+ * Every subject, with its entries in order. An entry's ways of being done:
+ * `action`, a shortcut of ../shortcuts.json; `key`, a key that is not one of
+ * them; `type`, what to type; `typed`, the same, translated; and `words`, what
+ * is no key, such as a gesture, translated. `detail` says there is a text
+ * under it.
+ */
+export const SUBJECTS = [
+  {
+    id: "writing",
+    entries: [
+      { id: "heading", detail: true, ways: [{ type: "# " }] },
+      { id: "list", detail: false, ways: [{ type: "- " }] },
+      { id: "numbered", detail: true, ways: [{ type: "1. " }] },
+      { id: "task", detail: true, ways: [{ type: "[ ] " }] },
+      { id: "quote", detail: false, ways: [{ type: "> " }] },
+      { id: "divider", detail: false, ways: [{ type: "---" }] },
+      { id: "bold", detail: false, ways: [{ typed: "bold" }, { action: "bold" }] },
+      { id: "italic", detail: false, ways: [{ typed: "italic" }, { action: "italic" }] },
+      { id: "underline", detail: true, ways: [{ action: "underline" }] },
+      { id: "link", detail: false, ways: [{ typed: "link" }, { action: "link" }] },
+      { id: "open_link", detail: true, ways: [{ words: "ctrl_click" }] },
+      { id: "item", detail: true, ways: [{ key: "Enter" }] },
+      { id: "indent", detail: false, ways: [{ key: "Tab" }, { key: "Shift+Tab" }] },
+      { id: "undo", detail: true, ways: [{ action: "undo" }, { action: "redo" }] },
+      {
+        id: "copy",
+        detail: false,
+        ways: [{ key: "Ctrl+C" }, { key: "Ctrl+X" }, { key: "Ctrl+V" }],
+      },
+      { id: "all", detail: false, ways: [{ key: "Ctrl+A" }] },
+    ],
+  },
+  {
+    id: "blocks",
+    entries: [
+      { id: "menu", detail: true, ways: [{ type: "/" }] },
+      { id: "insert", detail: false, ways: [{ key: "↓" }, { key: "↑" }, { key: "Enter" }] },
+      { id: "table", detail: true, ways: [{ type: "/tabela" }, { type: "/table" }] },
+      { id: "cell", detail: true, ways: [{ key: "Tab" }, { key: "Shift+Tab" }] },
+      { id: "down", detail: true, ways: [{ key: "Enter" }, { key: "Esc" }] },
+      { id: "add", detail: true, ways: [{ words: "plus" }] },
+      { id: "cell_menu", detail: true, ways: [{ words: "right_click" }, { key: "Shift+F10" }] },
+      { id: "header", detail: true, ways: [] },
+    ],
+  },
+  {
+    id: "notes",
+    entries: [
+      { id: "manager", detail: false, ways: [{ action: "manager" }] },
+      { id: "new", detail: false, ways: [{ action: "new" }] },
+      { id: "open", detail: true, ways: [{ action: "open" }] },
+      { id: "move_in", detail: true, ways: [{ key: "j" }, { key: "k" }] },
+      { id: "enter", detail: false, ways: [{ key: "Enter" }] },
+      { id: "search", detail: true, ways: [{ key: "/" }] },
+      { id: "rename", detail: false, ways: [{ key: "F2" }] },
+      { id: "delete", detail: true, ways: [{ key: "Delete" }] },
+      { id: "move", detail: true, ways: [{ words: "drag" }] },
+      { id: "inside", detail: false, ways: [{ words: "right_click" }] },
+      { id: "taken", detail: true, ways: [] },
+      { id: "outside", detail: true, ways: [] },
+    ],
+  },
+  {
+    id: "tabs",
+    entries: [
+      { id: "new", detail: false, ways: [{ action: "new" }] },
+      { id: "close", detail: true, ways: [{ action: "close" }] },
+      { id: "next", detail: false, ways: [{ action: "next" }, { action: "previous" }] },
+      { id: "order", detail: false, ways: [{ words: "drag" }] },
+      { id: "back", detail: true, ways: [] },
+      { id: "one", detail: true, ways: [] },
+    ],
+  },
+  {
+    id: "saving",
+    entries: [
+      { id: "save", detail: false, ways: [{ action: "save" }] },
+      { id: "first", detail: true, ways: [] },
+      { id: "unsaved", detail: true, ways: [{ words: "dot" }] },
+      { id: "inside", detail: true, ways: [{ words: "ring" }] },
+      { id: "closing", detail: true, ways: [] },
+      { id: "disk", detail: true, ways: [] },
+    ],
+  },
+  {
+    id: "find",
+    entries: [
+      { id: "find", detail: true, ways: [{ action: "find" }] },
+      { id: "next", detail: false, ways: [{ key: "Enter" }, { key: "Shift+Enter" }] },
+      { id: "close", detail: true, ways: [{ key: "Esc" }] },
+      { id: "half", detail: true, ways: [{ action: "half_down" }, { action: "half_up" }] },
+    ],
+  },
+  {
+    id: "zoom",
+    entries: [
+      { id: "change", detail: true, ways: [{ action: "zoom_in" }, { action: "zoom_out" }] },
+      { id: "wheel", detail: false, ways: [{ words: "ctrl_wheel" }] },
+      { id: "reset", detail: false, ways: [{ action: "zoom_reset" }] },
+      { id: "columns", detail: true, ways: [] },
+    ],
+  },
+  {
+    id: "settings",
+    entries: [
+      { id: "settings", detail: true, ways: [{ action: "settings" }] },
+      { id: "help", detail: false, ways: [{ action: "help" }] },
+      { id: "folder", detail: true, ways: [] },
+      { id: "unsupported", detail: true, ways: [] },
+      { id: "where", detail: false, ways: [{ type: "~/.config/notebook/config.toml" }] },
+    ],
+  },
+];
+
+/**
+ * The subjects in the language of `t`, each entry with its ways as they show:
+ * `kind` is "key", "type" or "words".
+ * @param {(key: string) => string} t
+ * @param {import("./shortcuts.js").Shortcut[]} shortcuts
+ */
+export function subjectsIn(t, shortcuts) {
+  const shown = {
+    action: (id) => keysOf(shortcuts, id).map((text) => ({ kind: "key", text })),
+    key: (text) => [{ kind: "key", text }],
+    type: (text) => [{ kind: "type", text }],
+    typed: (id) => [{ kind: "type", text: t(`help.typed.${id}`) }],
+    words: (id) => [{ kind: "words", text: t(`help.words.${id}`) }],
+  };
+  return SUBJECTS.map(({ id: subject, entries }) => ({
+    id: subject,
+    name: t(`help.${subject}`),
+    intro: t(`help.${subject}.intro`),
+    entries: entries.map(({ id, detail, ways }) => ({
+      label: t(`help.${subject}.${id}`),
+      detail: detail ? t(`help.${subject}.${id}.detail`) : "",
+      ways: ways.flatMap((way) =>
+        Object.entries(way).flatMap(([kind, value]) => shown[kind](value)),
+      ),
+    })),
+  }));
+}
+
+/** The letters of `text` with no spaces, each with where it came from, and the end of it all. */
+function lettersOf(text) {
+  const { letters, from } = folded(text);
+  const kept = [...letters].flatMap((letter, index) => (letter.trim() === "" ? [] : [index]));
+  return {
+    letters: kept.map((index) => letters[index]).join(""),
+    from: kept.map((index) => from[index]),
+    to: kept.map((index) => from[index + 1]),
+  };
+}
+
+/** Where `wanted` is in `text`, or null. */
+function matchIn(text, wanted) {
+  const { letters, from, to } = lettersOf(text);
+  const at = letters.indexOf(wanted);
+  return at < 0 ? null : { from: from[at], to: to[at + wanted.length - 1] };
+}
+
+/**
+ * What of `subjects`, as {@link subjectsIn} gives them, has `query`, each
+ * entry with where it matched; or null when nothing is searched for.
+ */
+export function searchHelp(subjects, query) {
+  const wanted = lettersOf(query).letters;
+  if (wanted === "") {
+    return null;
+  }
+  return subjects.map((subject) => ({
+    ...subject,
+    entries: subject.entries
+      .map((entry) => ({
+        ...entry,
+        labelMatch: matchIn(entry.label, wanted),
+        detailMatch: matchIn(entry.detail, wanted),
+        ways: entry.ways.map((way) => ({ ...way, found: matchIn(way.text, wanted) !== null })),
+      }))
+      .filter(
+        ({ labelMatch, detailMatch, ways }) =>
+          labelMatch || detailMatch || ways.some(({ found }) => found),
+      ),
+  }));
+}

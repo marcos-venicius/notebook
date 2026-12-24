@@ -76,8 +76,13 @@ What is still to be decided is in section 13.
 - **FR-11** **Find** in the note. `Ctrl+F` opens a search bar at the top right of the page, which
   looks for text in the note, ignoring case and accents. Every match is marked as it is typed, and
   the bar shows which one is current and how many there are. `Enter` and `Shift+Enter` go to the
-  next and the previous match; `Esc` closes the bar and leaves the current match selected. After
-  the MVP, `/` opens it too, in NORMAL (FR-47).
+  next and the previous match, going round at the ends; `Esc` closes the bar and leaves the current
+  match selected. After the MVP, `/` opens it too, in NORMAL (FR-47).
+  - Typing goes to the first match from where the caret was, and back there when there is none.
+  - It opens with the text selected in the note, when that is in one line, or else with what was
+    looked for last. `Ctrl+F` in the open bar selects its text.
+  - It looks for the text as the file has it, marks included. In a table, a match is in one cell.
+  - The bar stays open when the tab changes, and looks in the note shown.
 - **FR-57** `Ctrl+D` and `Ctrl+U` move half a screen down and up, as in Helix: the page scrolls and
   the caret goes with it. With a selection, it is dropped.
 - **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (code blocks,
@@ -251,10 +256,15 @@ They work as in `csview`:
 ## 9. Zoom
 
 - **FR-35** Zoom with `Ctrl++`, `Ctrl+-`, `Ctrl+0` (100%) and `Ctrl` + mouse wheel, **with no
-  fixed limit in either direction**.
+  fixed limit in either direction**. Each step is 10% over the one before it. Each tab has its own
+  zoom, and the first line on screen stays there as it changes.
 - **FR-36** The text reflows to the window's width: zooming in never causes sideways scrolling.
 - **FR-37** Zoomed far enough out for more than one column to fit, the note flows into columns
-  side by side, so a whole note can be seen at once.
+  side by side, so a whole note can be seen at once. There are columns only under 100%.
+  - They are one note: the caret, a selection with the mouse and typing go from one to the next.
+  - A cut between columns never goes through a line of text or a row of a table.
+  - When the note ends before the last column that fits, those it has are centered.
+  - The wheel goes on, or back, one column at a time, and the page follows the caret.
 
 ## 10. Interface
 
@@ -262,15 +272,19 @@ They work as in `csview`:
   toolbar. The tab strip has the manager's button on its left and, on its right, help and
   settings, in that order. Each button's tooltip shows its shortcut.
 - **FR-39** The status line shows the note's folder and name, and its word count. The zoom takes
-  the count's place while it is not 100%.
+  the count's place while it is not 100%. The folder is shown from the notes folder, and whole for
+  a note outside it. Marks, tags and addresses of links are not counted as words.
 - **FR-40** Notes are set in **Literata**, the interface in Inter and shortcuts in JetBrains
-  Mono. All of them are embedded in the binary.
+  Mono. All of them are embedded in the binary. Text looks the same whether or not what it is in
+  scrolls. The bar of what scrolls shows while the pointer is over it.
 - **FR-41** Two themes, **Sereno Light** and **Sereno Dark**, with the same palettes as `csview`.
   The setting also offers "System", which follows the desktop's light or dark preference and
   is the default.
 - **FR-42** The interface is in en-US or pt-BR. By default it follows the system's language, and
   uses en-US when that is neither. All its text comes from one translation file per language.
 - **FR-43** Settings (`Ctrl+,`): language, theme and notes folder. Changes apply at once.
+  The folder is typed, as in the first run (FR-21), and is created when it does not exist. Changing
+  it moves nothing, and the notes already open keep their tabs.
 - **FR-44** **Help.** `F1`, or the help button beside the settings, opens a dialog in the format of
   `csview`'s, which explains the whole app and not only its shortcuts:
   - on the left, a search field and the subjects, each with its number of entries: Writing, Blocks
@@ -291,13 +305,17 @@ They work as in `csview`:
   - the tabs, in their order, and the one that was shown;
   - each tab's scroll position, caret and zoom;
   - the note manager: open or closed, which folders were open, its scroll and its selection;
-  - the window's size.
+  - the window's size, and whether it is maximized.
 
-  A note deleted or moved outside the app since then just does not come back. The undo history and
+  A note deleted or moved outside the app since then just does not come back, nor does a new note
+  that was never saved. The undo history and
   the changes discarded on closing (FR-55) are not kept. The state is written as it changes, not
   only on closing, so it survives a crash too.
 - **FR-58** **One window.** Running `notebook`, or opening it from the launcher, while it is already
   open brings its window to the front and opens no other.
+- **FR-59** **Command line.** `notebook --help` (`-h`) shows the options and the shortcuts, and
+  `notebook --version` (`-V`) the version, in the language of the interface. Any other argument is
+  an error.
 
 ### Shortcuts
 

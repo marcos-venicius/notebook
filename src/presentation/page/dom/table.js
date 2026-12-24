@@ -3,6 +3,7 @@
 // of its own, which writes to the note, and the others are drawn as text.
 // What each change makes of the note is in ../lib/table.js.
 
+import { currentMatch, finding } from "../lib/find.js";
 import { linkAt } from "../lib/format.js";
 import { piecesOf } from "../lib/look.js";
 import { alignMenuOf, tableMenuOf } from "../lib/menu.js";
@@ -14,6 +15,7 @@ import {
   insertColumn,
   insertRow,
   leave,
+  locate,
   openCell,
   reach,
   read,
@@ -30,8 +32,6 @@ import {
   EditorView,
   keymap,
   Prec,
-  redo,
-  undo,
   ViewPlugin,
   WidgetType,
 } from "../vendor/codemirror.js";
@@ -56,15 +56,35 @@ const openIn = (view) => [...drawnIn(view).tables].find((table) => table.inner);
 
 /** Opens the cell the selection is in, and closes any other; `focus` puts the focus there. */
 export function syncTables(view, focus = false) {
-  const cell = view.state.readOnly ? null : openCell(view.state);
+  // While the search has the focus, what it goes to is only marked.
+  const isFinding = document.activeElement.closest("#find") !== null;
+  const cell = view.state.readOnly || isFinding ? null : openCell(view.state);
   for (const table of drawnIn(view).tables) {
     const here = cell !== null && table.from === cell.table.from;
     table.show(here ? cell : null);
+    table.mark();
     table.select(view.state.selection.main);
   }
   if (focus) {
     (openIn(view)?.inner ?? view).focus();
   }
+}
+
+/** Where the caret is on screen, or the match the search is at; null when it is not drawn. */
+export function caretIn(view) {
+  const { head, assoc } = view.state.selection.main;
+  const inner = openIn(view)?.inner;
+  const match = view.contentDOM.querySelector(".table .current");
+  if (inner) {
+    return inner.coordsAtPos(inner.state.selection.main.head);
+  }
+  return match ? match.getBoundingClientRect() : view.coordsAtPos(head, assoc || 1);
+}
+
+/** Where each row of the table at `from` is on screen, or null when none is drawn there. */
+export function rowsAt(view, from) {
+  const table = [...drawnIn(view).tables].find((one) => one.from === from);
+  return table ? [...table.body.rows].map((row) => row.getBoundingClientRect()) : null;
 }
 
 /** Up or down from a line beside a table goes into it, in the column under the caret. */
@@ -104,10 +124,10 @@ function element(name, className, ...children) {
 const cellState = (text) =>
   EditorState.create({ doc: text, extensions: [cellLanguage, EditorState.readOnly.of(true)] });
 
-function drawCell(cell, text) {
+function drawCell(cell, text, found = []) {
   const state = cellState(text);
   cell.replaceChildren(
-    ...piecesOf(state).map(({ from, to, names }) => {
+    ...piecesOf(state, found).map(({ from, to, names }) => {
       const piece = element("span", names.join(" "), state.sliceDoc(from, to));
       piece.dataset.from = from;
       return piece;
@@ -136,6 +156,8 @@ class DrawnTable {
     this.at = null;
     this.inner = null;
     this.writing = false;
+    /** What a search found in each cell, by its row and column. */
+    this.found = new Map();
     this.body = element("table", "");
     this.dom = element("div", "table", this.body);
     this.dom.contentEditable = "false";
@@ -160,6 +182,8 @@ class DrawnTable {
     const button = element("button", `add ${className}`, "+");
     button.type = "button";
     button.tabIndex = -1;
+    // For the page to put the language's text again when it changes.
+    button.dataset.i18nLabel = label;
     button.title = this.context.t(label);
     button.ariaLabel = button.title;
     button.addEventListener("mousedown", (event) => {
@@ -200,6 +224,7 @@ class DrawnTable {
   draw(source) {
     const { rows, sides } = read(source);
     this.source = source;
+    this.found.clear();
     if (this.inner && (rows.length !== this.rows || sides.length !== this.columns)) {
       this.close();
     }
@@ -220,6 +245,33 @@ class DrawnTable {
         }
       }
     }
+  }
+
+  /** Marks what a search finds in the cells drawn as text (FR-11). */
+  mark() {
+    const { state } = this.view;
+    const matches = state.field(finding, false)?.matches ?? [];
+    const { from } = this;
+    const to = from + this.source.length;
+    const now = new Map();
+    for (const [index, match] of matches.entries()) {
+      if (match.from >= from && match.to <= to) {
+        const { row, column, offset } = locate(this.source, match.from - from);
+        const key = `${row} ${column}`;
+        const end = locate(this.source, match.to - from).offset;
+        const name = index === currentMatch(state) ? "found current" : "found";
+        now.set(key, [...(now.get(key) ?? []), { from: offset, to: end, name }]);
+      }
+    }
+    const { rows } = read(this.source);
+    for (const key of new Set([...now.keys(), ...this.found.keys()])) {
+      const [row, column] = key.split(" ").map(Number);
+      const isSame = JSON.stringify(now.get(key)) === JSON.stringify(this.found.get(key));
+      if (!isSame && !this.isOpen({ row, column })) {
+        drawCell(this.cell(row, column), rows[row][column], now.get(key));
+      }
+    }
+    this.found = now;
   }
 
   /** Shows whether all of the table is in the note's selection. */
@@ -273,7 +325,7 @@ class DrawnTable {
         extensions: [
           cellLanguage,
           extensions,
-          EditorView.contentAttributes.of({ "aria-label": t("table.cell") }),
+          EditorView.contentAttributes.of(() => ({ "aria-label": t("table.cell") })),
           Prec.highest(
             keymap.of([
               { key: "Tab", run: () => this.step(1), shift: () => this.step(-1) },
@@ -288,9 +340,7 @@ class DrawnTable {
               { key: "Mod-a", run: () => this.selectNote() },
               { key: "Mod-Home", run: () => this.toEnd(false) },
               { key: "Mod-End", run: () => this.toEnd(true) },
-              { key: "Mod-z", run: note(undo), shift: note(redo) },
-              { key: "Mod-y", run: note(redo) },
-              ...Object.entries(keys).map(([key, run]) => ({ key, run: note(run) })),
+              ...keys.map(({ key, run }) => ({ key, run: note(run) })),
             ]),
           ),
           EditorView.updateListener.of((update) => this.tell(update)),
@@ -310,6 +360,7 @@ class DrawnTable {
         const cell = this.cell(row, column);
         cell.classList.remove("open");
         drawCell(cell, text);
+        this.found.delete(`${row} ${column}`);
       }
     }
   }
@@ -604,7 +655,7 @@ class TableWidget extends WidgetType {
  * Draws the tables of a note.
  * @param {{ t: (key: string) => string, menu: import("./menu.js").Menu,
  *   openLink: (address: string) => void, extensions: unknown,
- *   keys: Record<string, (view: EditorView) => boolean> } | null} context what
+ *   keys: { key: string, run: (view: EditorView) => boolean }[] } | null} context what
  *   an open cell is made with, and the note's own keys that work in it too;
  *   null in a note that is only to be read
  */

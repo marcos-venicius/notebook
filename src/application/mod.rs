@@ -6,6 +6,7 @@ pub mod manager;
 pub mod notes;
 pub mod ports;
 pub mod settings;
+pub mod state;
 
 #[cfg(test)]
 pub mod test_support;

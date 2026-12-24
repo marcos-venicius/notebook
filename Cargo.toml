@@ -13,6 +13,10 @@ publish = false
 # Sends notes and folders to the system's trash (FR-24). Nothing new is
 # compiled: tao already builds it.
 gio = "0.18.4"
+# GTK's own window size, which tao's grows by the shadows at every run
+# (FR-56), and what lets the window come to the front on Wayland (FR-58).
+# Nothing new is compiled: tao already builds it.
+gtk = "0.18.2"
 # Tells when an open note changes on disk or the notes folder (FR-34,
 # FR-26), through inotify.
 notify = "8.2.2"

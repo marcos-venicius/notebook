@@ -246,3 +246,13 @@ test("a cell's text comes in pieces that look the same", () => {
     { from: 5, to: 8, names: [] },
   ]);
 });
+
+test("what a search found is a style like the others", () => {
+  const cell = note("a **bc** d|", [EditorState.readOnly.of(true)]);
+  assert.deepEqual(piecesOf(cell, [{ from: 0, to: 5, name: "found" }]), [
+    { from: 0, to: 2, names: ["found"] },
+    { from: 4, to: 5, names: ["strong", "found"] },
+    { from: 5, to: 6, names: ["strong"] },
+    { from: 8, to: 10, names: [] },
+  ]);
+});

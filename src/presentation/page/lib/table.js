@@ -92,6 +92,18 @@ export function read(source) {
   };
 }
 
+/** Where the text of each cell is in `source`. */
+export function cellPlaces(source) {
+  let start = 0;
+  return source.split("\n").flatMap((line, index) => {
+    const at = start;
+    start += line.length + 1;
+    // The dashes are no text.
+    const cells = index === 1 ? [] : cellsOf(line);
+    return cells.map(({ from, to }) => ({ from: at + from, to: at + to }));
+  });
+}
+
 /** The cell that `at`, a place in `source`, is in, and how far into its text. */
 export function locate(source, at) {
   const lines = source.split("\n");

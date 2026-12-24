@@ -1,18 +1,29 @@
-// The editor: with table.js and blocks.js, the only modules that draw with the
-// library (NFR-08). The rules are in lib/; here they meet the screen, the
+// The editor: with columns.js, table.js and blocks.js, the only modules that
+// draw with the library (NFR-08). The rules are in lib/; here they meet the screen, the
 // keyboard and the mouse.
 
+import {
+  countOf,
+  currentMatch,
+  finding,
+  matchFrom,
+  nextMatch,
+  search,
+  selectedText,
+} from "../lib/find.js";
 import { linkAt, typed } from "../lib/format.js";
 import { FORMATS, KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
 import { noteLanguage } from "../lib/note.js";
 import { replacement } from "../lib/replace.js";
+import { editorKeys } from "../lib/shortcuts.js";
 import { endDraft, eraseBeside, tableAt, tableRules, tables } from "../lib/table.js";
 import {
   Decoration,
   deleteMarkupBackward,
   drawSelection,
+  EditorSelection,
   EditorState,
   EditorView,
   history,
@@ -27,7 +38,9 @@ import {
   WidgetType,
 } from "../vendor/codemirror.js";
 import { blockMenu } from "./blocks.js";
-import { drawnTables, enterTable, goToRow, hasFocus, syncTables } from "./table.js";
+import { Columns } from "./columns.js";
+import { scroller } from "./scroller.js";
+import { drawnTables, enterTable, goToRow } from "./table.js";
 
 /** A bullet, a checkbox or a divider, in place of its mark. */
 class Sign extends WidgetType {
@@ -159,6 +172,18 @@ const links = (openLink) =>
     },
   });
 
+/** What a search finds, the match it is at apart. Those in tables are marked by table.js. */
+const matches = EditorView.decorations.compute([finding, "selection"], (state) => {
+  const current = currentMatch(state);
+  return Decoration.set(
+    state
+      .field(finding)
+      .matches.map(({ from, to }, index) =>
+        Decoration.mark({ class: index === current ? "found current" : "found" }).range(from, to),
+      ),
+  );
+});
+
 /** Moves the page and the caret half a screen, together (FR-57). */
 function halfScreen(forward) {
   return (view) => {
@@ -172,6 +197,11 @@ function halfScreen(forward) {
     const head = tableAt(view.state, main.head)
       ? view.posAtCoords({ x: left, y }, false)
       : view.moveVertically(main, forward, Math.abs(distance)).head;
+    if (view.dom.closest(".many")) {
+      // The columns follow the caret by themselves.
+      view.dispatch({ selection: { anchor: head }, scrollIntoView: true, userEvent: "select" });
+      return true;
+    }
     const { scrollTop } = view.scrollDOM;
     view.scrollDOM.scrollTop += distance;
     if (!goToRow(view, left, y - (view.scrollDOM.scrollTop - scrollTop))) {
@@ -190,40 +220,69 @@ const keys = [
     { key: "Delete", change: (state) => eraseBeside(state, true), pass: true },
     ...KEYS,
   ].map(bound),
-  { key: "Mod-d", run: halfScreen(true) },
-  { key: "Mod-u", run: halfScreen(false) },
-  { key: "Mod-z", run: undo, shift: redo },
-  { key: "Mod-y", run: redo },
   { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
   { key: "Backspace", run: deleteMarkupBackward },
 ];
+
+/** Where a note never seen is. */
+const START = { pos: 0, offset: 0 };
+/** The room kept over and under a match, clear of the search bar, in pixels. */
+const MATCH_MARGIN = 80;
 
 /**
  * The notes of every tab, one of them on screen. Each keeps its own undo
  * history, caret and scroll (FR-29).
  *
- * A note is `state`, the library's; `scroll`, where it was left; `saved`, the
- * text on disk, or null when there is none; `sent`, the texts sent to be saved
- * with no answer yet, oldest first; and `modified`, as last told.
+ * A note is `state`, the library's; `place`, where it was left, and `zoom`;
+ * `saved`, the text on disk, or null when there is none; `sent`, the texts sent
+ * to be saved with no answer yet, oldest first; and `modified`, as last told.
  */
 export class Editor {
   /**
    * @param {HTMLElement} parent where it goes
-   * @param {{ label: string, styleNonce: string, openLink: (address: string) => void,
-   *   onModified: (id: number, modified: boolean) => void, t: (key: string) => string,
-   *   menu: import("./menu.js").Menu, blockNames: Record<string, string[]> }} options
-   *   `styleNonce` lets the library's own styles in, under the page's policy;
-   *   `onModified` is told when a note gets unsaved changes, or has none left
+   * @param {{ styleNonce: string, openLink: (address: string) => void,
+   *   onModified: (id: number, modified: boolean) => void, onChange: () => void,
+   *   t: (key: string, values?: object) => string, menu: import("./menu.js").Menu,
+   *   shortcuts: import("../lib/shortcuts.js").Shortcut[],
+   *   blockNames: Record<string, string[]> }} options `styleNonce` lets the
+   *   library's own styles in, under the page's policy; `onModified` is told
+   *   when a note gets unsaved changes, or has none left; `onChange`, when what
+   *   the note on screen has or what is selected in it changes
    */
-  constructor(parent, { label, styleNonce, openLink, onModified, t, menu, blockNames }) {
+  constructor(parent, options) {
+    const { styleNonce, openLink, onModified, onChange, t, menu, shortcuts, blockNames } = options;
+    this.t = t;
     this.onModified = onModified;
     this.notes = new Map();
     this.shown = null;
+    /** What is being looked for (FR-11), whichever note is on screen. */
+    this.query = "";
+    this.page = new Columns(parent, (docChanged) => {
+      const note = this.notes.get(this.shown);
+      if (note) {
+        note.state = this.page.state;
+        if (docChanged) {
+          this.compare(this.shown);
+        }
+        onChange();
+      }
+    });
     const drawn = drawing(styleNonce);
+    const keysFor = (runs) =>
+      Object.entries(runs).flatMap(([id, run]) =>
+        editorKeys(shortcuts, id).map((key) => ({ key, run })),
+      );
+    const formats = Object.fromEntries(
+      Object.entries(FORMATS).map(([id, change]) => [id, bound({ change }).run]),
+    );
+    const moves = { half_down: halfScreen(true), half_up: halfScreen(false) };
     this.extensions = [
       noteLanguage,
       drawn,
+      this.page.extensions,
       tableRules,
+      finding,
+      matches,
       drawnTables({
         t,
         menu,
@@ -232,18 +291,18 @@ export class Editor {
           drawn,
           drawSelection(),
           links(openLink),
-          Prec.high(keymap.of(FORMATS.map(bound))),
+          Prec.high(keymap.of(keysFor(formats))),
           keymap.of(standardKeymap),
         ],
-        keys: { "Mod-d": halfScreen(true), "Mod-u": halfScreen(false) },
+        keys: keysFor({ undo, redo, ...moves }),
       }),
       blockMenu(t, blockNames),
       history(),
       drawSelection(),
-      EditorView.contentAttributes.of({ "aria-label": label }),
+      EditorView.contentAttributes.of(() => ({ "aria-label": t("note.label") })),
       renumbering,
       caretBounds,
-      Prec.high(keymap.of(keys)),
+      Prec.high(keymap.of([...keysFor({ ...formats, undo, redo, ...moves }), ...keys])),
       keymap.of(standardKeymap),
       EditorView.inputHandler.of((view, from, to, inserted) => {
         const change = typed(view.state, from, to, inserted);
@@ -253,29 +312,13 @@ export class Editor {
         return Boolean(change);
       }),
       links(openLink),
-      EditorView.updateListener.of(({ docChanged, state }) => {
-        const note = this.notes.get(this.shown);
-        if (note) {
-          note.state = state;
-          if (docChanged) {
-            this.compare(this.shown);
-          }
-        }
-      }),
     ];
     this.blank = this.stateOf("");
-    this.view = new EditorView({ parent, state: this.blank });
+    this.page.show(this.blank, START, 0);
   }
 
   focus() {
-    syncTables(this.view, true);
-  }
-
-  /** Puts `state` on screen, with the focus where it was. */
-  setState(state) {
-    const focus = hasFocus(this.view);
-    this.view.setState(state);
-    syncTables(this.view, focus);
+    this.page.sync(true);
   }
 
   /** A note holding `text`, with nothing to undo. */
@@ -283,12 +326,23 @@ export class Editor {
     return EditorState.create({ doc: text, extensions: this.extensions });
   }
 
+  /** The note in `state`, never seen before, as it is on disk. */
+  add(id, state) {
+    this.notes.set(id, {
+      state,
+      place: START,
+      zoom: 0,
+      saved: state.doc,
+      sent: [],
+      modified: false,
+    });
+  }
+
   /** The note of tab `id` is now `text`, from the disk, as if never seen before. */
   open(id, text) {
-    const state = this.stateOf(text);
-    this.notes.set(id, { state, scroll: null, saved: state.doc, sent: [], modified: false });
+    this.add(id, this.stateOf(text));
     if (id === this.shown) {
-      this.setState(state);
+      this.draw();
     }
   }
 
@@ -299,23 +353,104 @@ export class Editor {
 
   /** Shows the note of tab `id`, a new one when it was never seen. */
   show(id) {
-    if (id === this.shown) {
-      return;
+    if (id !== this.shown) {
+      this.leave();
+      if (!this.notes.has(id)) {
+        this.add(id, this.blank);
+      }
+      this.shown = id;
+      this.draw();
     }
-    const left = this.notes.get(this.shown);
-    if (left) {
-      left.scroll = this.view.scrollSnapshot();
+  }
+
+  /** Notes where the note on screen is. */
+  leave() {
+    const note = this.notes.get(this.shown);
+    if (note) {
+      note.place = this.page.top;
     }
-    if (!this.notes.has(id)) {
-      const state = this.blank;
-      this.notes.set(id, { state, scroll: null, saved: state.doc, sent: [], modified: false });
+  }
+
+  draw() {
+    const { state, place, zoom } = this.notes.get(this.shown);
+    this.page.show(state, place, zoom);
+    this.look(this.query);
+  }
+
+  /** How each note is being read, to be brought back another day (FR-56). */
+  views() {
+    this.leave();
+    return [...this.notes].map(([id, { state, place, zoom }]) => {
+      const { anchor, head } = state.selection.main;
+      const offset = Math.round(place.offset);
+      return { id, view: { top: place.pos, offset, anchor, head, zoom } };
+    });
+  }
+
+  /** Takes the note of tab `id` back to how it was read, as far as it still can be. */
+  restore(id, { top, offset, anchor, head, zoom }) {
+    const note = this.notes.get(id);
+    const { length } = note.state.doc;
+    const selection = { anchor: Math.min(anchor, length), head: Math.min(head, length) };
+    note.state = note.state.update({ selection }).state;
+    note.place = { pos: Math.min(top, length), offset };
+    note.zoom = zoom;
+  }
+
+  // Zoom (FR-35)
+
+  get zoom() {
+    return this.notes.get(this.shown)?.zoom ?? 0;
+  }
+
+  setZoom(zoom) {
+    this.notes.get(this.shown).zoom = zoom;
+    this.page.setZoom(zoom);
+  }
+
+  // Finding (FR-11)
+
+  /** Looks for `query` in the note on screen, and in those shown after it. */
+  look(query) {
+    this.query = query;
+    if (this.page.state.field(finding).query !== query) {
+      this.page.dispatch({ effects: search.of(query) });
     }
-    const { state, scroll } = this.notes.get(id);
-    this.shown = id;
-    this.setState(state);
-    if (scroll) {
-      this.view.dispatch({ effects: scroll });
+  }
+
+  /** The place in the note the search starts from. */
+  get searchStart() {
+    return this.page.state.selection.main.from;
+  }
+
+  /** Goes to the first match from `pos` on, or back to `pos` when there is none. */
+  findFrom(pos) {
+    this.goToMatch(matchFrom(this.page.state, pos) ?? { from: pos, to: pos });
+  }
+
+  findNext(forward) {
+    const match = nextMatch(this.page.state, forward);
+    if (match) {
+      this.goToMatch(match);
     }
+  }
+
+  goToMatch({ from, to }) {
+    const range = EditorSelection.range(from, to);
+    this.page.dispatch({
+      selection: { anchor: from, head: to },
+      effects: EditorView.scrollIntoView(range, { yMargin: MATCH_MARGIN }),
+      userEvent: "select.search",
+    });
+    this.page.chaseCaret();
+  }
+
+  get matchCount() {
+    return countOf(this.t, this.page.state);
+  }
+
+  get selectedText() {
+    return selectedText(this.page.state);
   }
 
   /** Forgets every note but those of the tabs `ids`. */
@@ -362,7 +497,7 @@ export class Editor {
         filter: false,
       };
       if (id === this.shown) {
-        this.view.dispatch(change);
+        this.page.dispatch(change);
       } else {
         note.state = note.state.update(change).state;
       }
@@ -408,6 +543,7 @@ export class Preview {
       EditorView.editable.of(false),
     ];
     this.view = new EditorView({ parent, extensions: this.extensions });
+    scroller(this.view.scrollDOM);
   }
 
   show(text) {

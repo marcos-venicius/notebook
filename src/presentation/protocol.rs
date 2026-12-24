@@ -7,6 +7,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 
 use super::i18n::{self, Strings};
+use super::shortcuts;
 use crate::application::settings::{Language, Theme};
 
 /// The scheme the webview loads the page from.
@@ -105,6 +106,29 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/lib/table.js", JS, include_bytes!("page/lib/table.js")),
     ("/lib/tabs.js", JS, include_bytes!("page/lib/tabs.js")),
     ("/lib/tree.js", JS, include_bytes!("page/lib/tree.js")),
+    ("/dom/columns.js", JS, include_bytes!("page/dom/columns.js")),
+    ("/dom/find.js", JS, include_bytes!("page/dom/find.js")),
+    ("/dom/help.js", JS, include_bytes!("page/dom/help.js")),
+    (
+        "/dom/settings.js",
+        JS,
+        include_bytes!("page/dom/settings.js"),
+    ),
+    ("/lib/columns.js", JS, include_bytes!("page/lib/columns.js")),
+    ("/lib/find.js", JS, include_bytes!("page/lib/find.js")),
+    ("/lib/help.js", JS, include_bytes!("page/lib/help.js")),
+    ("/lib/words.js", JS, include_bytes!("page/lib/words.js")),
+    ("/lib/zoom.js", JS, include_bytes!("page/lib/zoom.js")),
+    (
+        "/dom/scroller.js",
+        JS,
+        include_bytes!("page/dom/scroller.js"),
+    ),
+    (
+        "/lib/scrolling.js",
+        JS,
+        include_bytes!("page/lib/scrolling.js"),
+    ),
     ("/style.css", CSS, include_bytes!("page/style.css")),
     (
         "/vendor/codemirror.js",
@@ -167,6 +191,11 @@ pub fn shell(language: Language, theme: Theme, nonce: &str) -> String {
         .replacen(
             "id=\"block-names\">{}<",
             &format!("id=\"block-names\">{}<", script_safe(&block_names())),
+            1,
+        )
+        .replacen(
+            "id=\"shortcuts\">[]<",
+            &format!("id=\"shortcuts\">{}<", script_safe(shortcuts::SOURCE)),
             1,
         )
 }

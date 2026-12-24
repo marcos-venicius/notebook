@@ -1,8 +1,12 @@
 //! The messages between the page and Rust, as JSON.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::application::desk::Choice;
+use crate::application::settings::{Language, Theme};
+use crate::application::state::{ManagerView, View};
 
 /// What the page says. A tab goes by its id.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -114,6 +118,31 @@ pub enum Message {
         /// Its tab.
         id: u64,
     },
+    /// Use this language or theme from now on (FR-43); what is not said stays.
+    Settings {
+        /// The interface language.
+        #[serde(default)]
+        language: Option<Language>,
+        /// The color theme.
+        #[serde(default)]
+        theme: Option<Theme>,
+    },
+    /// How everything is on screen, to be brought back next time (FR-56).
+    Remember {
+        /// The note manager.
+        manager: ManagerView,
+        /// Each tab.
+        tabs: Vec<TabRead>,
+    },
+}
+
+/// How the note of a tab is being read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabRead {
+    /// The tab.
+    pub id: u64,
+    /// How.
+    pub view: View,
 }
 
 /// The text of a note.
@@ -139,6 +168,22 @@ pub enum Reply {
     Welcome {
         /// The folder, as the user would write it.
         folder: String,
+    },
+    /// What the settings are (FR-43).
+    Settings {
+        /// The language on screen.
+        language: Language,
+        /// The theme chosen.
+        theme: Theme,
+        /// The interface text, when it is no longer what it was.
+        strings: Option<HashMap<String, String>>,
+    },
+    /// Everything goes back to how it was on screen (FR-56).
+    Restored {
+        /// The note manager.
+        manager: ManagerView,
+        /// Each tab that came back.
+        tabs: Vec<TabRead>,
     },
     /// The folder cannot be used.
     NoFolder {
@@ -269,8 +314,12 @@ pub struct TabView {
     pub id: u64,
     /// The note's name.
     pub name: String,
-    /// The note's path from the notes folder; none for a new note.
+    /// The note's path from the notes folder; none for a new note, or for one
+    /// in another folder.
     pub path: Option<String>,
+    /// The folder it is in: from the notes folder, or, outside it, as the user
+    /// would write it. Empty for the notes folder itself and for a new note.
+    pub folder: String,
     /// Whether it has unsaved changes.
     pub modified: bool,
     /// What there is to tell of its file: "changed" or "gone" (FR-34).
@@ -336,6 +385,24 @@ mod tests {
                 path: "a.md".to_owned(),
                 name: "b".to_owned(),
                 replace: true,
+            })
+        );
+    }
+
+    #[test]
+    fn a_setting_may_come_alone() {
+        assert_eq!(
+            decode(r#"{"type":"settings","theme":"sereno-dark"}"#),
+            Some(Message::Settings {
+                language: None,
+                theme: Some(Theme::SerenoDark)
+            })
+        );
+        assert_eq!(
+            decode(r#"{"type":"settings","language":"pt-BR"}"#),
+            Some(Message::Settings {
+                language: Some(Language::PtBr),
+                theme: None
             })
         );
     }

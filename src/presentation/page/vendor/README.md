@@ -34,7 +34,7 @@ export {
   insertNewlineContinueMarkupCommand,
 } from "@codemirror/lang-markdown";
 export { ensureSyntaxTree, Language, syntaxTree } from "@codemirror/language";
-export { EditorSelection, EditorState, Prec, StateField } from "@codemirror/state";
+export { EditorSelection, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 export {
   Decoration,
   drawSelection,

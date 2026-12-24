@@ -28,7 +28,7 @@ fn root() -> PathBuf {
 }
 
 /// Every file the page loads is embedded and served byte for byte; the
-/// others (the template, the translations, tests and licences) are not.
+/// others (the template, the shortcuts, the translations, tests and licences) are not.
 #[test]
 fn every_page_file_is_served() {
     let page = root().join(PAGE);
@@ -43,7 +43,7 @@ fn every_page_file_is_served() {
             .collect::<Vec<_>>()
             .join("/");
         let name = file.file_name().unwrap().to_str().unwrap();
-        let skipped = relative == "index.html"
+        let skipped = ["index.html", "shortcuts.json"].contains(&relative.as_str())
             || relative.starts_with("i18n/")
             || name.ends_with(".test.js")
             || file

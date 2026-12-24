@@ -16,13 +16,13 @@ M5,feature,"Note manager: browse, create, rename, delete, with its menus and key
 M5,feature,Move notes and folders by animated drag and drop,"FR-50, FR-51, FR-52",done,3ee9aa8
 M5,feature,Search notes and folders in the manager,FR-54,done,3ee9aa8
 M5,feature,Open a note by name,"FR-25, FR-28",done,3ee9aa8
-M6,feature,Block menu opened with /,"FR-13, FR-14",done,
-M6,feature,Tables,"FR-15, FR-16, FR-17, FR-18, FR-19",done,
-M7,feature,"Zoom with no limit, reflow, and columns when zoomed out","FR-35, FR-36, FR-37",to do,
-M7,feature,Find in the note,FR-11,to do,
-M7,feature,Status line and settings,"FR-39, FR-43, FR-45",to do,
-M7,feature,"Help: every subject of the app, with search",FR-44,to do,
-M7,feature,"Open as it was closed: tabs, scroll, note manager and window size; one window only","FR-45, FR-56, FR-58",to do,
+M6,feature,Block menu opened with /,"FR-13, FR-14",done,1442204
+M6,feature,Tables,"FR-15, FR-16, FR-17, FR-18, FR-19",done,1442204
+M7,feature,"Zoom with no limit, reflow, and columns when zoomed out","FR-35, FR-36, FR-37",done,
+M7,feature,Find in the note,FR-11,done,
+M7,feature,Status line and settings,"FR-39, FR-43, FR-45",done,
+M7,feature,"Help: every subject of the app, with search",FR-44,done,
+M7,feature,"Open as it was closed: tabs, scroll, note manager and window size; one window only; --help and --version","FR-45, FR-56, FR-58, FR-59",done,
 M8,packaging,"install.sh, uninstall.sh, .desktop file and icon","NFR-03, NFR-04",to do,
 M8,docs,README,NFR-04,to do,
 M9,feature,After the MVP: NORMAL and INSERT modes with the limited Helix motions,"FR-46, FR-47, FR-48, FR-49",to do,

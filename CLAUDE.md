@@ -8,9 +8,9 @@ Rust binary built on tao + wry, Linux only for now. Its siblings are `~/tools/cs
 (`csview`), whose architecture and way of working it follows, and `~/tools/mark`. Look there
 first for anything this project needs (see "Reuse before you write").
 
-The help and settings buttons of the tab strip stay disabled until what they open exists (M7). To
-try the binary, give it another `HOME` and `XDG_*` folders, so that the user's notes, settings and
-trash are never touched.
+To try the binary, give it another `HOME` and `XDG_*` folders, so that the user's notes, settings
+and trash are never touched. `XDG_RUNTIME_DIR` is one of them: it has the socket that keeps
+Notebook to one window, and with the user's own the test would only raise the user's window.
 The installer and its tests arrive with M8.
 
 ## Ground rules
@@ -250,7 +250,11 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   - CodeMirror lays text out in a single column. The columns of FR-37 are one view per column, all
     given the same state and the same transactions, each scrolled to where the one before it ends.
     A scroll handler, a mouse selection style and the focus following the caret make them act as
-    one. This is our code, and the most delicate part of the editor.
+    one. This is our code (`page/dom/columns.js`), and the most delicate part of the editor.
+    Heights are only estimates until the library measures, so the layout runs again, a frame at a
+    time, until nothing moves. WebKitGTK may go on painting what a column had before it was
+    scrolled, although the page is right: `paintAgain` is there for that. In a paragraph of more
+    than 20,000 characters the library leaves out what is off screen, and a column may be blank.
 - **How the editor is built**: `page/lib/look.js` says how a note looks, `lists.js` and `format.js`
   what each key and click changes, `note.js` reads the syntax tree and `keys.js` ties keys to
   changes. They use the library's state and tree, never its view, so `node --test` covers them.
@@ -269,6 +273,20 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   `application/desk.rs` the tabs, saving and closing. `presentation/session.rs` turns each message
   of the page into what the window does. The page tells Rust when a note differs from what is on
   disk; Rust decides everything else.
+- **Shortcuts** are in one list, `page/shortcuts.json`, which feeds the page, the tooltips, the help
+  and `--help`. Those with `note` work in the editor, which ties them to keys by their id.
+- **How the help is built**: `page/lib/help.js` says what each subject has and searches it; its
+  texts are in the translation files, and a test fails for one missing or left over.
+- **Nothing on the page is scrolled by WebKitGTK.** What the user can scroll gets a layer of its own,
+  where text is drawn heavier than in the rest of the page (the lesson is csview's). A box that
+  scrolls is `overflow: hidden` and goes through `page/dom/scroller.js`, which has the wheel, the
+  keys and the bar; never use `overflow: auto` or a lasting `will-change`. Without the desktop's
+  font settings the difference does not show: under Xvfb, set `gtk-xft-rgba=rgb` and
+  `gtk-xft-hintstyle=hintslight` in the `gtk-3.0/settings.ini` of the test's `XDG_CONFIG_HOME`.
+- **How the app comes back as it was**: the page sends `remember` a moment after anything changes,
+  and Rust writes it (`application/state.rs`) with the window's size. The place of a note is the
+  start of its first line on screen and how far that is scrolled, never a scroll position, since
+  heights change with the zoom and the window.
 - **How the manager is built**: Rust sends what the notes folder holds as a flat list, and does each
   change asked of it (`application/manager.rs`). The page orders, filters and draws it: names are
   compared by the browser's `Intl.Collator`, which spares a crate for it. `page/lib/tree.js` works

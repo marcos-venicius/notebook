@@ -6,10 +6,6 @@ import { after } from "./support.test.js";
 
 test("what each key does", () => {
   const cases = {
-    "Mod-b": ["|a|", "**|a|**"],
-    "Mod-i": ["|a|", "*|a|*"],
-    "Alt-u": ["|a|", "<u>|a|</u>"],
-    "Mod-k": ["|a|", "[a](|)"],
     Tab: ["- a\n- b|", "- a\n  - b|"],
     "Shift-Tab": ["- a\n  - b|", "- a\n- b|"],
     Enter: ["- a\n- |", "- a\n\n|"],
@@ -32,9 +28,15 @@ test("only Enter goes on to type when it means nothing here", () => {
   );
 });
 
-test("the formats are the keys that work in a table's cell", () => {
-  assert.deepEqual(
-    FORMATS.map(({ key }) => key),
-    ["Mod-b", "Mod-i", "Alt-u", "Mod-k"],
-  );
+test("what each format does", () => {
+  const cases = {
+    bold: "**|a|**",
+    italic: "*|a|*",
+    underline: "<u>|a|</u>",
+    link: "[a](|)",
+  };
+  assert.deepEqual(Object.keys(FORMATS), Object.keys(cases));
+  for (const [id, change] of Object.entries(FORMATS)) {
+    assert.equal(after("|a|", change), cases[id], id);
+  }
 });

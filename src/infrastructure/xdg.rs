@@ -1,4 +1,4 @@
-//! Where Notebook keeps its settings, following the XDG base directory
+//! Where Notebook keeps its settings and its state, following the XDG base directory
 //! specification (FR-45). Adapted from csview.
 
 use std::path::PathBuf;
@@ -7,6 +7,12 @@ use std::path::PathBuf;
 /// `$XDG_CONFIG_HOME/notebook`, or `~/.config/notebook`.
 pub fn config_dir(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     base_dir(&lookup, "XDG_CONFIG_HOME", ".config").map(|dir| dir.join("notebook"))
+}
+
+/// The application's folder under the state home:
+/// `$XDG_STATE_HOME/notebook`, or `~/.local/state/notebook`.
+pub fn state_dir(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    base_dir(&lookup, "XDG_STATE_HOME", ".local/state").map(|dir| dir.join("notebook"))
 }
 
 /// The folder `variable` names, when it is an absolute path (the
@@ -45,6 +51,8 @@ mod tests {
     fn the_variables_win_over_the_home_folder() {
         let lookup = environment(&[("HOME", "/home/ana"), ("XDG_CONFIG_HOME", "/cfg")]);
         assert_eq!(config_dir(&lookup), Some(PathBuf::from("/cfg/notebook")));
+        let lookup = environment(&[("HOME", "/home/ana"), ("XDG_STATE_HOME", "/state")]);
+        assert_eq!(state_dir(&lookup), Some(PathBuf::from("/state/notebook")));
     }
 
     #[test]
@@ -53,6 +61,10 @@ mod tests {
         assert_eq!(
             config_dir(&lookup),
             Some(PathBuf::from("/home/ana/.config/notebook"))
+        );
+        assert_eq!(
+            state_dir(&lookup),
+            Some(PathBuf::from("/home/ana/.local/state/notebook"))
         );
     }
 

@@ -1,18 +1,21 @@
 //! What each message of the page, and each change on disk, leads to. The
 //! window only carries it out.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use super::ipc::{EntryView, Message, Named, Reply, TabView};
+use super::i18n::Strings;
+use super::ipc::{EntryView, Message, Named, Reply, TabRead, TabView};
 use crate::application::desk::{Closed, Closing, Desk, Opened};
 use crate::application::manager::{Entry, Moved, Refusal};
-use crate::application::notes::{OpenError, SaveError};
+use crate::application::notes::{OpenError, OpenNote, SaveError};
 use crate::application::ports::{NoteStore, Store};
-use crate::application::settings::Settings;
+use crate::application::settings::{Language, Settings, Theme};
+use crate::application::state::{Geometry, KeptTab, State, View};
 use crate::domain::link::{is_web_address, note_path};
 use crate::domain::names::{NameError, note_name};
 use crate::domain::places::{expanded, linked, relative, shortened, within};
+use crate::domain::tabs::Tab;
 
 /// Something for the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,9 +41,12 @@ pub struct Watched {
 
 /// The open notes and the manager, driven by the page.
 #[derive(Debug)]
-pub struct Session<S, C> {
+pub struct Session<S, C, M> {
     desk: Desk<S>,
     settings: C,
+    memory: M,
+    /// The language on screen.
+    language: Language,
     /// The user's home folder, which `~` stands for.
     home: PathBuf,
     /// Whether the user said where to keep the notes. Until then, nothing but
@@ -48,23 +54,67 @@ pub struct Session<S, C> {
     settled: bool,
     /// What the notes folder held when the page was last told.
     tree: Vec<Entry>,
+    /// How everything is, as last kept in `memory`.
+    state: State,
+    /// How the note of each tab is being read, as the page last said.
+    views: HashMap<u64, View>,
+    /// Whether everything is back to how it was (FR-56). Until then, what is
+    /// on screen is not worth keeping.
+    restored: bool,
 }
 
-impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
-    /// A session over `desk`. The notes go to the folder in the `settings`
+impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
+    /// A session over `desk`, in the language of the `settings` or, when they
+    /// say none, in `language`. The notes go to the folder in the `settings`
     /// or, when there is none or it is no longer there, where the user says,
-    /// which `desk` proposes.
+    /// which `desk` proposes. `memory` holds how everything was.
     #[must_use]
-    pub fn new(mut desk: Desk<S>, settings: C, home: PathBuf) -> Self {
-        let kept = settings.load().folder;
-        let settled = kept.is_some_and(|folder| desk.return_to(folder));
+    pub fn new(
+        mut desk: Desk<S>,
+        settings: C,
+        memory: M,
+        language: Language,
+        home: PathBuf,
+    ) -> Self {
+        let kept = settings.load();
+        let settled = kept.folder.is_some_and(|folder| desk.return_to(folder));
+        let language = kept.language.unwrap_or(language);
+        desk.call_new(Strings::new(language).text("note.untitled").to_owned());
         Self {
             desk,
             settings,
+            state: memory.load(),
+            memory,
+            language,
             home,
             settled,
             tree: Vec::new(),
+            views: HashMap::new(),
+            restored: false,
         }
+    }
+
+    /// The language on screen.
+    #[must_use]
+    pub const fn language(&self) -> Language {
+        self.language
+    }
+
+    /// The theme chosen.
+    #[must_use]
+    pub fn theme(&self) -> Theme {
+        self.settings.load().theme
+    }
+
+    /// The window as it was last time.
+    #[must_use]
+    pub const fn window(&self) -> Option<Geometry> {
+        self.state.window
+    }
+
+    /// The window is now like this, which is kept with the rest.
+    pub const fn resized(&mut self, window: Geometry) {
+        self.state.window = Some(window);
     }
 
     /// What is to be watched.
@@ -86,21 +136,112 @@ impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
 
     /// Does what the page asks.
     pub fn receive(&mut self, message: Message) -> Vec<Effect> {
-        match message {
+        let effects = match message {
             Message::Ready => {
-                let mut effects = if self.settled {
-                    self.start()
+                let theme = self.theme();
+                let mut effects = vec![self.told_settings(theme, None)];
+                if self.settled {
+                    effects.extend(self.start());
                 } else {
                     let folder = shortened(self.desk.folder(), &self.home);
-                    vec![Effect::Tell(Reply::Welcome { folder })]
-                };
+                    effects.push(Effect::Tell(Reply::Welcome { folder }));
+                }
                 effects.push(Effect::Reveal);
                 effects
             }
             Message::UseFolder { folder } => self.settle_in(&folder),
+            Message::Settings { language, theme } => self.set(language, theme),
+            Message::Remember { manager, tabs } => {
+                if self.restored {
+                    self.state.manager = manager;
+                    self.views = tabs.into_iter().map(|tab| (tab.id, tab.view)).collect();
+                    self.keep(true);
+                }
+                return Vec::new();
+            }
             message if self.settled => self.act(message),
             _ => Vec::new(),
+        };
+        self.keep(false);
+        effects
+    }
+
+    /// Keeps how everything is, when that changed or `always`. A failure to
+    /// write it only costs that.
+    fn keep(&mut self, always: bool) {
+        if !self.restored {
+            return;
         }
+        let shown = self.desk.tabs().active().id();
+        let kept = |tab: &Tab<OpenNote>| {
+            Some(KeptTab {
+                path: tab.content.path()?.to_owned(),
+                shown: tab.id() == shown,
+                view: self.views.get(&tab.id()).copied().unwrap_or_default(),
+            })
+        };
+        let tabs: Vec<KeptTab> = self.desk.tabs().iter().filter_map(kept).collect();
+        if always || tabs != self.state.tabs {
+            self.state.tabs = tabs;
+            self.memory.save(&self.state).ok();
+        }
+    }
+
+    /// Brings back the tabs there were, and says how everything was (FR-56).
+    fn restore(&mut self) -> Vec<Effect> {
+        self.restored = true;
+        let mut effects = Vec::new();
+        let mut tabs = Vec::new();
+        let mut shown = None;
+        for kept in self.state.tabs.clone() {
+            // One that is gone, or that cannot be read, does not come back.
+            if let Ok(Opened::In(id)) = self.desk.open(&kept.path) {
+                let text = self.text_of(id).unwrap_or_default();
+                effects.push(Effect::Tell(Reply::Opened { id, text }));
+                self.views.insert(id, kept.view);
+                tabs.push(TabRead {
+                    id,
+                    view: kept.view,
+                });
+                shown = shown.or(kept.shown.then_some(id));
+            }
+        }
+        if let Some(id) = shown {
+            self.desk.tabs_mut().select(id);
+        }
+        let manager = self.state.manager.clone();
+        effects.push(Effect::Tell(Reply::Restored { manager, tabs }));
+        effects
+    }
+
+    /// Takes a language or a theme, and uses it at once.
+    fn set(&mut self, language: Option<Language>, theme: Option<Theme>) -> Vec<Effect> {
+        let mut settings = self.settings.load();
+        settings.language = language.or(settings.language);
+        settings.theme = theme.unwrap_or(settings.theme);
+        // What cannot be written still holds until Notebook closes.
+        self.settings.save(&settings).ok();
+        let mut effects = Vec::new();
+        let mut texts = None;
+        if let Some(language) = language {
+            self.language = language;
+            let strings = Strings::new(language);
+            self.desk.call_new(strings.text("note.untitled").to_owned());
+            texts = Some(strings.texts().clone());
+        }
+        effects.push(self.told_settings(settings.theme, texts));
+        if self.settled {
+            effects.push(self.tabs());
+        }
+        effects
+    }
+
+    fn told_settings(&self, theme: Theme, strings: Option<HashMap<String, String>>) -> Effect {
+        Effect::Tell(Reply::Settings {
+            language: self.language,
+            theme,
+            strings,
+        })
     }
 
     fn act(&mut self, message: Message) -> Vec<Effect> {
@@ -242,9 +383,8 @@ impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
             return refused(None);
         };
         let kept = self.desk.settle_in(folder.clone()).and_then(|()| {
-            let settings = Settings {
-                folder: Some(folder),
-            };
+            let mut settings = self.settings.load();
+            settings.folder = Some(folder);
             self.settings.save(&settings)
         });
         match kept {
@@ -259,7 +399,12 @@ impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
     /// All there is to show.
     fn start(&mut self) -> Vec<Effect> {
         self.tree = self.desk.tree();
-        vec![self.whole_tree(), self.tabs()]
+        let mut effects = vec![self.whole_tree()];
+        if !self.restored {
+            effects.extend(self.restore());
+        }
+        effects.push(self.tabs());
+        effects
     }
 
     /// Opens what a link in the note on screen leads to (FR-08).
@@ -284,7 +429,7 @@ impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
                 self.tabs_and(Some(Reply::Opened { id, text }))
             }
             Err(error) => vec![Effect::Tell(Reply::NotOpened {
-                path: self.way_to(place),
+                path: self.way_to(place).unwrap_or_default(),
                 reason: match error {
                     OpenError::Unreadable(error) => Some(error.to_string()),
                     OpenError::NotText => None,
@@ -344,8 +489,15 @@ impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
         self.tabs_and(ids.iter().filter_map(|&id| self.on_disk(id)))
     }
 
-    fn way_to(&self, place: &Path) -> String {
-        relative(self.desk.folder(), place).unwrap_or_default()
+    fn way_to(&self, place: &Path) -> Option<String> {
+        relative(self.desk.folder(), place)
+    }
+
+    /// The folder of the note at `place`, as [`TabView::folder`] has it.
+    fn folder_of(&self, place: &Path) -> String {
+        let folder = place.parent().unwrap_or(place);
+        self.way_to(folder)
+            .unwrap_or_else(|| shortened(folder, &self.home))
     }
 
     fn after(&self, closed: Closed) -> Vec<Effect> {
@@ -380,7 +532,12 @@ impl<S: NoteStore, C: Store<Settings>> Session<S, C> {
                 .map(|tab| TabView {
                     id: tab.id(),
                     name: self.desk.name_of(&tab.content),
-                    path: tab.content.path().map(|path| self.way_to(path)),
+                    path: tab.content.path().and_then(|path| self.way_to(path)),
+                    folder: tab
+                        .content
+                        .path()
+                        .map(|path| self.folder_of(path))
+                        .unwrap_or_default(),
                     modified: tab.content.modified,
                     notice: tab.content.notice(),
                 })
@@ -433,18 +590,29 @@ fn not_saved(id: u64, error: &SaveError) -> Reply {
 mod tests {
     use super::*;
     use crate::application::desk::Choice;
+    use crate::application::state::ManagerView;
     use crate::application::test_support::{Kept, Memory};
     use crate::presentation::ipc::Text;
 
     const PATH: &str = "/notes/Untitled.md";
 
-    type Test<'a> = Session<&'a Memory, Kept>;
+    type Test<'a> = Session<&'a Memory, &'a Kept<Settings>, &'a Kept<State>>;
 
     fn new_session<'a>(store: &'a Memory, folder: Option<&str>) -> Test<'a> {
-        let kept = Kept::default();
-        kept.value.borrow_mut().folder = folder.map(PathBuf::from);
+        let settings = Settings {
+            folder: folder.map(PathBuf::from),
+            ..Settings::default()
+        };
+        session_with(store, settings, State::default())
+    }
+
+    fn session_with(store: &Memory, settings: Settings, state: State) -> Test<'_> {
+        let kept: &Kept<Settings> = Box::leak(Box::default());
+        *kept.value.borrow_mut() = settings;
+        let memory: &Kept<State> = Box::leak(Box::default());
+        *memory.value.borrow_mut() = state;
         let desk = Desk::new(store, "/home/ana/Notes".into(), "Untitled".to_owned());
-        Session::new(desk, kept, "/home/ana".into())
+        Session::new(desk, kept, memory, Language::EnUs, "/home/ana".into())
     }
 
     /// A session with the notes in `/notes`.
@@ -521,6 +689,10 @@ mod tests {
                 id,
                 name: file.trim_end_matches(".md").to_owned(),
                 path: (name != "Untitled").then(|| name.to_owned()),
+                folder: name
+                    .rsplit_once('/')
+                    .map_or("", |(folder, _)| folder)
+                    .to_owned(),
                 modified,
                 notice,
             }
@@ -538,6 +710,46 @@ mod tests {
         })
     }
 
+    fn settings(language: Language, theme: Theme, strings: Option<Language>) -> Effect {
+        Effect::Tell(Reply::Settings {
+            language,
+            theme,
+            strings: strings.map(|language| Strings::new(language).texts().clone()),
+        })
+    }
+
+    fn restored(manager: ManagerView, tabs: &[(u64, View)]) -> Effect {
+        let tabs = tabs.iter().map(|&(id, view)| TabRead { id, view });
+        Effect::Tell(Reply::Restored {
+            manager,
+            tabs: tabs.collect(),
+        })
+    }
+
+    fn remember(manager: ManagerView, tabs: &[(u64, View)]) -> Message {
+        let tabs = tabs.iter().map(|&(id, view)| TabRead { id, view });
+        Message::Remember {
+            manager,
+            tabs: tabs.collect(),
+        }
+    }
+
+    /// A way of reading a note, `n` like no other.
+    fn view(n: i32) -> View {
+        View {
+            zoom: n,
+            ..View::default()
+        }
+    }
+
+    fn kept(path: &str, shown: bool, view: View) -> KeptTab {
+        KeptTab {
+            path: path.into(),
+            shown,
+            view,
+        }
+    }
+
     fn change(session: &mut Test<'_>) -> Vec<Effect> {
         session.look(&[PathBuf::from(PATH)])
     }
@@ -548,7 +760,9 @@ mod tests {
         assert_eq!(
             session(&store).receive(Message::Ready),
             [
+                settings(Language::EnUs, Theme::System, None),
                 tree(&[]),
+                restored(ManagerView::default(), &[]),
                 tabs(1, &[(1, "Untitled", false, None)]),
                 Effect::Reveal
             ]
@@ -761,7 +975,10 @@ mod tests {
         let welcome = Effect::Tell(Reply::Welcome {
             folder: "~/Notes".to_owned(),
         });
-        assert_eq!(session.receive(Message::Ready), [welcome, Effect::Reveal]);
+        assert_eq!(
+            session.receive(Message::Ready)[1..],
+            [welcome, Effect::Reveal]
+        );
         assert_eq!(session.receive(Message::NewTab), [], "nothing before that");
         assert_eq!(session.watched(), Watched::default());
 
@@ -800,11 +1017,191 @@ mod tests {
         let store = Memory::default();
         let mut session = new_session(&store, Some("/media/x/Notes"));
         assert_eq!(
-            session.receive(Message::Ready)[0],
+            session.receive(Message::Ready)[1],
             Effect::Tell(Reply::Welcome {
                 folder: "/media/x/Notes".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn everything_comes_back_as_it_was() {
+        let store = Memory::default();
+        for name in ["a", "b", "c"] {
+            store.put(&format!("/notes/{name}.md"), name.as_bytes());
+        }
+        store.put("/other/d.md", b"d");
+        let manager = ManagerView {
+            open: true,
+            ..ManagerView::default()
+        };
+        let window = Geometry {
+            width: 900,
+            height: 700,
+            maximized: false,
+        };
+        let state = State {
+            window: Some(window),
+            manager: manager.clone(),
+            tabs: vec![
+                kept("/notes/b.md", false, view(1)),
+                kept("/notes/gone.md", false, view(2)),
+                kept("/notes/a.md", true, view(3)),
+                kept("/other/d.md", false, view(4)),
+            ],
+        };
+        let folder = Some("/notes".into());
+        let in_notes = Settings {
+            folder,
+            ..Settings::default()
+        };
+        store.create_folder_at("/notes");
+        let mut session = session_with(&store, in_notes, state);
+        assert_eq!(session.window(), Some(window));
+        let effects = session.receive(Message::Ready);
+        assert_eq!(
+            effects[2..6],
+            [
+                opened(1, "b"),
+                opened(2, "a"),
+                opened(3, "d"),
+                restored(manager, &[(1, view(1)), (2, view(3)), (3, view(4))]),
+            ]
+        );
+        let Effect::Tell(Reply::Tabs { active, tabs }) = &effects[6] else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(*active, 2);
+        assert_eq!(
+            (tabs[2].path.as_deref(), &*tabs[2].folder),
+            (None, "/other")
+        );
+        let now = session.memory.load();
+        assert_eq!(
+            now.tabs,
+            [
+                kept("/notes/b.md", false, view(1)),
+                kept("/notes/a.md", true, view(3)),
+                kept("/other/d.md", false, view(4)),
+            ],
+            "the one that is gone is forgotten"
+        );
+    }
+
+    #[test]
+    fn how_everything_is_gets_kept_as_it_changes() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        let manager = ManagerView {
+            scroll: 9,
+            ..ManagerView::default()
+        };
+        session.receive(remember(manager.clone(), &[]));
+        assert_eq!(session.memory.writes.get(), 0, "nothing was shown yet");
+        session.receive(Message::Ready);
+        session.receive(Message::NewTab);
+        assert_eq!(session.memory.writes.get(), 0, "new notes are not kept");
+        session.receive(save(1, "a"));
+        assert_eq!(session.memory.writes.get(), 1);
+        let window = Geometry {
+            width: 900,
+            height: 700,
+            maximized: true,
+        };
+        session.resized(window);
+        let told = session.receive(remember(manager.clone(), &[(1, view(4)), (2, view(5))]));
+        assert_eq!(told, []);
+        assert_eq!(
+            session.memory.load(),
+            State {
+                window: Some(window),
+                manager,
+                tabs: vec![kept(PATH, false, view(4))],
+            }
+        );
+        session.receive(modified(2));
+        assert_eq!(session.memory.writes.get(), 2, "no tab changed");
+        session.receive(Message::SelectTab { id: 1 });
+        assert_eq!(session.memory.load().tabs, [kept(PATH, true, view(4))]);
+        session.receive(Message::CloseTab { id: 1 });
+        assert_eq!(session.memory.load().tabs, []);
+    }
+
+    #[test]
+    fn a_language_or_a_theme_is_used_at_once() {
+        let store = Memory::default();
+        let mut session = new_session(&store, None);
+        let set = |language, theme| Message::Settings { language, theme };
+        assert_eq!(session.theme(), Theme::System);
+        assert_eq!(
+            session.receive(set(None, Some(Theme::SerenoDark))),
+            [settings(Language::EnUs, Theme::SerenoDark, None)],
+            "before the folder is chosen too"
+        );
+        assert_eq!(session.settings.load().language, None);
+        session.receive(Message::UseFolder {
+            folder: "/notes".to_owned(),
+        });
+        let effects = session.receive(set(Some(Language::PtBr), None));
+        let texts = Some(Language::PtBr);
+        assert_eq!(
+            effects[0],
+            settings(Language::PtBr, Theme::SerenoDark, texts)
+        );
+        assert!(
+            matches!(&effects[1..], [Effect::Tell(Reply::Tabs { tabs, .. })]
+                if tabs[0].name == "Sem título")
+        );
+        assert_eq!(session.language(), Language::PtBr);
+        assert_eq!(session.theme(), Theme::SerenoDark);
+        assert_eq!(
+            session.settings.load(),
+            Settings {
+                folder: Some("/notes".into()),
+                language: Some(Language::PtBr),
+                theme: Theme::SerenoDark,
+            }
+        );
+    }
+
+    #[test]
+    fn it_starts_in_the_language_chosen() {
+        let store = Memory::default();
+        store.create_folder_at("/notes");
+        let chosen = Settings {
+            folder: Some("/notes".into()),
+            language: Some(Language::PtBr),
+            theme: Theme::SerenoLight,
+        };
+        let mut session = session_with(&store, chosen, State::default());
+        assert_eq!(session.language(), Language::PtBr);
+        assert_eq!(
+            session.receive(Message::Ready)[0],
+            settings(Language::PtBr, Theme::SerenoLight, None)
+        );
+        session.receive(save(1, "a"));
+        assert_eq!(store.get("/notes/Sem título.md").unwrap(), b"a");
+    }
+
+    #[test]
+    fn the_folder_can_change_with_notes_open() {
+        let store = Memory::default();
+        let mut session = started(&store);
+        session.receive(open("b/c.md"));
+        store.put("/home/ana/More/x.md", b"x");
+        let effects = session.receive(Message::UseFolder {
+            folder: "~/More".to_owned(),
+        });
+        let [
+            Effect::Tell(Reply::Tree { folder, entries }),
+            Effect::Tell(Reply::Tabs { tabs, .. }),
+        ] = &effects[..]
+        else {
+            panic!("{effects:?}");
+        };
+        assert_eq!((&**folder, entries.len()), ("~/More", 1));
+        assert_eq!(tabs[0].path, None);
+        assert_eq!(tabs[0].folder, "/notes/b");
     }
 
     /// A session told of a tree with `a.md` and `b/c.md`.
@@ -813,7 +1210,7 @@ mod tests {
         store.put("/notes/b/c.md", b"c");
         let mut session = session(store);
         assert_eq!(
-            session.receive(Message::Ready)[0],
+            session.receive(Message::Ready)[1],
             tree(&["a.md", "b/", "b/c.md"])
         );
         session

@@ -6,6 +6,7 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
+use gtk::prelude::GtkWindowExt;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -19,7 +20,8 @@ use super::ipc::{self, Message};
 use super::protocol::{self, SCHEME};
 use super::session::{Effect, Session, Watched};
 use crate::application::ports::{NoteStore, Store};
-use crate::application::settings::{Language, Settings, Theme};
+use crate::application::settings::Settings;
+use crate::application::state::{Geometry, State};
 
 /// The size the window opens at, in logical pixels.
 const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
@@ -38,10 +40,15 @@ pub trait Watch {
 /// from any thread; none when the system cannot watch files.
 pub type MakeWatch = fn(Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watch>>;
 
+/// Calls what it is given, from a thread of its own, each time Notebook is
+/// asked for again (FR-58), with the token that lets it come to the front.
+pub type OnAsked = Box<dyn FnOnce(Box<dyn Fn(String) + Send>) + Send>;
+
 enum UserEvent {
     Page(Message),
     Reveal,
     Changed(Vec<PathBuf>),
+    Asked(String),
 }
 
 /// Opens the window and runs until it is closed.
@@ -49,12 +56,12 @@ enum UserEvent {
 /// # Errors
 ///
 /// When the window or its webview cannot be made, with the reason.
-pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static>(
-    language: Language,
-    theme: Theme,
-    mut session: Session<S, C>,
+pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static, M: Store<State> + 'static>(
+    mut session: Session<S, C, M>,
     make_watch: MakeWatch,
+    on_asked: OnAsked,
 ) -> Result<(), String> {
+    let language = session.language();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title(Strings::new(language).text("app.name"))
@@ -62,7 +69,16 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static>(
         .with_visible(false)
         .build(&event_loop)
         .map_err(|error| error.to_string())?;
-    let shell = protocol::shell(language, theme, &protocol::nonce());
+    if let Some(geometry) = session.window() {
+        let screen = window.current_monitor().map(|monitor| {
+            let size = monitor.size().to_logical::<i32>(monitor.scale_factor());
+            (size.width, size.height)
+        });
+        let fit = geometry.clamped(screen);
+        window.set_inner_size(LogicalSize::new(fit.width, fit.height));
+        window.set_maximized(fit.maximized);
+    }
+    let shell = protocol::shell(language, session.theme(), &protocol::nonce());
     let webview = build_webview(&window, shell, event_loop.create_proxy())
         .map_err(|error| error.to_string())?;
     let late = event_loop.create_proxy();
@@ -70,6 +86,10 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static>(
         thread::sleep(REVEAL_ANYWAY);
         late.send_event(UserEvent::Reveal).ok();
     });
+    let asked = event_loop.create_proxy();
+    on_asked(Box::new(move |token| {
+        asked.send_event(UserEvent::Asked(token)).ok();
+    }));
     let changes = event_loop.create_proxy();
     let mut watch = make_watch(Box::new(move |files| {
         changes.send_event(UserEvent::Changed(files)).ok();
@@ -78,9 +98,19 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static>(
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let effects = match event {
-            Event::UserEvent(UserEvent::Page(message)) => session.receive(message),
+            Event::UserEvent(UserEvent::Page(message)) => {
+                // The page also tells of the window's changes with this one.
+                if matches!(message, Message::Remember { .. }) && !window.is_minimized() {
+                    session.resized(size_of(&window));
+                }
+                session.receive(message)
+            }
             Event::UserEvent(UserEvent::Reveal) => vec![Effect::Reveal],
             Event::UserEvent(UserEvent::Changed(files)) => session.look(&files),
+            Event::UserEvent(UserEvent::Asked(token)) => {
+                bring_forward(&window, &token);
+                return;
+            }
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => session.close(),
                 // For what the watcher cannot see, such as the file a link
@@ -114,6 +144,27 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static>(
             session.look_at_all().into_iter().for_each(&mut carry_out);
         }
     })
+}
+
+/// The window's size, as it takes it back.
+fn size_of(window: &Window) -> Geometry {
+    let (width, height) = window.gtk_window().size();
+    Geometry {
+        width,
+        height,
+        maximized: window.is_maximized(),
+    }
+}
+
+/// Shows the window over the others. On Wayland, only `token`, which the
+/// launcher gave to the one it started, lets it.
+fn bring_forward(window: &Window, token: &str) {
+    let window = window.gtk_window();
+    if !token.is_empty() {
+        window.set_startup_id(token);
+    }
+    window.deiconify();
+    window.present();
 }
 
 /// Hands `address` to the desktop, which opens it in the browser. On a thread

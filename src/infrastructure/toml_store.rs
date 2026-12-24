@@ -1,5 +1,5 @@
-//! Values kept in TOML files: the settings (FR-45). Adapted from
-//! csview.
+//! Values kept in TOML files: the settings and the state (FR-45).
+//! Adapted from csview.
 
 use std::fmt;
 use std::fs;
@@ -57,7 +57,7 @@ impl<T: Serialize + DeserializeOwned + Default> Store<T> for TomlStore<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::settings::Settings;
+    use crate::application::settings::{Language, Settings, Theme};
     use crate::infrastructure::test_support::TempPath;
 
     #[test]
@@ -74,9 +74,14 @@ mod tests {
         let store = TomlStore::<Settings>::new(path.clone());
         let settings = Settings {
             folder: Some("/home/ana/Notas".into()),
+            language: Some(Language::PtBr),
+            theme: Theme::SerenoDark,
         };
         store.save(&settings)?;
-        assert_eq!(fs::read_to_string(&path)?, "folder = \"/home/ana/Notas\"\n");
+        assert_eq!(
+            fs::read_to_string(&path)?,
+            "folder = \"/home/ana/Notas\"\nlanguage = \"pt-BR\"\ntheme = \"sereno-dark\"\n"
+        );
         assert_eq!(store.load(), settings);
         Ok(())
     }

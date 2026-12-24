@@ -12,14 +12,21 @@ pub struct Settings {
     /// Where notes are kept; none until the user says (FR-21).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<PathBuf>,
+    /// The interface language; the system's until the user says (FR-42).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
+    /// The color theme.
+    pub theme: Theme,
 }
 
 /// A language the interface is translated into.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
     /// Brazilian Portuguese.
+    #[serde(rename = "pt-BR")]
     PtBr,
     /// American English, also used when the system's language is neither.
+    #[serde(rename = "en-US")]
     EnUs,
 }
 
@@ -73,7 +80,8 @@ impl Language {
 }
 
 /// The color theme (FR-41).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Theme {
     /// Sereno Light or Sereno Dark, following the system as it changes.
     #[default]

@@ -1,0 +1,23 @@
+[
+  { "id": "new", "keys": ["Ctrl+N", "Ctrl+T"] },
+  { "id": "open", "keys": ["Ctrl+Space"] },
+  { "id": "manager", "keys": ["Ctrl+Shift+E"] },
+  { "id": "save", "keys": ["Ctrl+S"] },
+  { "id": "close", "keys": ["Ctrl+W"] },
+  { "id": "next", "keys": ["Ctrl+Tab"] },
+  { "id": "previous", "keys": ["Ctrl+Shift+Tab"] },
+  { "id": "find", "keys": ["Ctrl+F"] },
+  { "id": "zoom_in", "keys": ["Ctrl++", "Ctrl+="] },
+  { "id": "zoom_out", "keys": ["Ctrl+-"] },
+  { "id": "zoom_reset", "keys": ["Ctrl+0"] },
+  { "id": "settings", "keys": ["Ctrl+,"] },
+  { "id": "help", "keys": ["F1"] },
+  { "id": "bold", "keys": ["Ctrl+B"], "note": true },
+  { "id": "italic", "keys": ["Ctrl+I"], "note": true },
+  { "id": "underline", "keys": ["Alt+U"], "note": true },
+  { "id": "link", "keys": ["Ctrl+K"], "note": true },
+  { "id": "undo", "keys": ["Ctrl+Z"], "note": true },
+  { "id": "redo", "keys": ["Ctrl+Shift+Z", "Ctrl+Y"], "note": true },
+  { "id": "half_down", "keys": ["Ctrl+D"], "note": true },
+  { "id": "half_up", "keys": ["Ctrl+U"], "note": true }
+]

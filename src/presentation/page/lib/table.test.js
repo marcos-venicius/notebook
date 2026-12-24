@@ -6,6 +6,7 @@ import { noteLanguage } from "./note.js";
 import { note, shown } from "./support.test.js";
 import {
   align,
+  cellPlaces,
   change,
   endDraft,
   eraseBeside,
@@ -497,4 +498,17 @@ test("a selection takes whole tables, unless it is in one cell", () => {
   const back = state.update({ selection: { anchor: to + 3, head: 10 } }).state.selection.main;
   assert.deepEqual([back.anchor, back.head], [to + 3, from]);
   assert.equal(shown(state.update({ selection: { anchor: 0 } }).state)[0], "|");
+});
+
+test("where the text of each cell is", () => {
+  const source = "| ab | c\n|---|---|\n|  | d |";
+  assert.deepEqual(
+    cellPlaces(source).map(({ from, to }) => [from, source.slice(from, to)]),
+    [
+      [2, "ab"],
+      [7, "c"],
+      [21, ""],
+      [24, "d"],
+    ],
+  );
 });

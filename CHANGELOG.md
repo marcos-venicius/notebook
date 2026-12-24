@@ -27,3 +27,12 @@ this file is the record of how it got there.
   `Shift+Tab` for list items, `Ctrl+Z` and `Ctrl+Shift+Z` or `Ctrl+Y` to undo and redo, `Ctrl+D`
   and `Ctrl+U` to move half a screen, and `Ctrl+click` to open a link, to a web page
   or to another note.
+- Zoom with `Ctrl++`, `Ctrl+-` or `Ctrl` and the mouse wheel, with no limit either way: the text
+  follows the width of the window and, from far away, flows into columns side by side.
+- `Ctrl+F` finds text in the note, ignoring case and accents.
+- `Ctrl+,` opens the settings: language, theme and notes folder. Changes apply at once.
+- `F1` opens the help, which explains the whole app and has a search. `notebook --help` lists the
+  shortcuts.
+- The status line shows the note's folder and name, and its word count.
+- Notebook opens as it was closed: the tabs, how each note was being read, the note manager and the
+  size of the window. Opening it again while it is open brings its window to the front.

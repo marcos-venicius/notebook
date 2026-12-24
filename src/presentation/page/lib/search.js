@@ -1,7 +1,7 @@
 // Finding notes and folders by name, ignoring case and accents (FR-25, FR-54).
 
 /** The letters of `text` as they are compared, each with where it came from. */
-function folded(text) {
+export function folded(text) {
   let letters = "";
   const from = [];
   let at = 0;
