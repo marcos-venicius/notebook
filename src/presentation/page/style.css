@@ -109,6 +109,9 @@
   --soft: #44484e; /* punct */
   --dim: #66635a; /* dim */
   --accent: #184687; /* function */
+  --code-comment: #5d4d37; /* comment */
+  --code-keyword: #652a72; /* keyword */
+  --code-string: #265721; /* string */
   --selection: #ccdff3; /* sel */
   --warning: #986600; /* amber */
   --shadow: 0 10px 32px rgba(37, 41, 47, 0.18);
@@ -128,6 +131,9 @@
     --soft: #bab7af; /* punct */
     --dim: #81878d; /* dim */
     --accent: #9fcbfe; /* function */
+    --code-comment: #bdaf99; /* comment */
+    --code-keyword: #e2b5ec; /* keyword */
+    --code-string: #acd9a2; /* string */
     --selection: #27364a; /* sel */
     --warning: #e6b55d; /* amber */
     --shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
@@ -147,6 +153,9 @@
   --soft: #bab7af; /* punct */
   --dim: #81878d; /* dim */
   --accent: #9fcbfe; /* function */
+  --code-comment: #bdaf99; /* comment */
+  --code-keyword: #e2b5ec; /* keyword */
+  --code-string: #acd9a2; /* string */
   --selection: #27364a; /* sel */
   --warning: #e6b55d; /* amber */
   --shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
@@ -1545,6 +1554,97 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   height: 1px;
   background: var(--ws);
   vertical-align: middle;
+}
+
+/* Code, inline (FR-61) and in blocks (FR-62). Its color is seen through, so
+   that the selection, which the library draws under the text, shows. */
+:is(#note, #preview) .code {
+  padding: 0.12em 0.32em;
+  border-radius: 0.3em;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  font-family: var(--mono);
+  font-size: 0.84em;
+  font-variant-ligatures: none;
+  box-decoration-break: clone;
+}
+
+/* Each line has its part of the box. In an item or a quote, the box stands
+   where its text would: the lengths are those of .item and .quote, in the
+   smaller text of the code. */
+:is(#note, #preview) .block {
+  --side: 1.1em;
+  padding: 0 var(--side);
+  border: solid color-mix(in srgb, var(--fg) 12%, transparent);
+  border-width: 0 1px;
+  /* As good as none, but drawn as the rounded lines are, on the same pixels. */
+  border-radius: 0.1px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 0.8em;
+  font-style: normal;
+  font-variant-ligatures: none;
+  line-height: 1.65;
+}
+
+:is(#note, #preview) .block.quote {
+  margin-left: 1.875em;
+}
+
+:is(#note, #preview) .block.item {
+  margin-left: calc(2em * (var(--depth) + 1));
+}
+
+:is(#note, #preview) .block-start {
+  border-top-width: 1px;
+  border-radius: 8px 8px 0 0;
+}
+
+:is(#note, #preview) .block-end {
+  border-bottom-width: 1px;
+  border-radius: 0 0 8px 8px;
+}
+
+:is(#note, #preview) .block-start.block-end {
+  border-radius: 8px;
+}
+
+:is(#note, #preview) .block.quote-start::before {
+  left: -0.68em;
+  font-size: 2.75em;
+}
+
+/* The mark of the item, back outside the box. */
+:is(#note, #preview) .block :is(.bullet, .number, .check) {
+  margin-right: 0.88em;
+  margin-left: -2.48em;
+  font-family: var(--serif);
+  font-size: 1.25em;
+  line-height: 1;
+}
+
+:is(#note, #preview) .language {
+  position: absolute;
+  right: var(--side);
+  color: var(--dim);
+  font-size: 0.85em;
+}
+
+:is(#note, #preview) .code-comment {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+:is(#note, #preview) .code-keyword {
+  color: var(--code-keyword);
+}
+
+:is(#note, #preview) .code-string {
+  color: var(--code-string);
+}
+
+:is(#note, #preview) .code-function {
+  color: var(--accent);
 }
 
 /* A table (FR-15), with room under it for the button that adds a row; the one

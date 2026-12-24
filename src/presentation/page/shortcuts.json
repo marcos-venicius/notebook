@@ -17,6 +17,7 @@
   { "id": "italic", "keys": ["Ctrl+I"], "note": true },
   { "id": "underline", "keys": ["Alt+U"], "note": true },
   { "id": "link", "keys": ["Ctrl+K"], "note": true },
+  { "id": "code", "keys": ["Ctrl+E"], "note": true },
   { "id": "undo", "keys": ["Ctrl+Z"], "note": true },
   { "id": "redo", "keys": ["Ctrl+Shift+Z", "Ctrl+Y"], "note": true },
   { "id": "half_down", "keys": ["Ctrl+D"], "note": true },

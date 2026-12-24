@@ -13,6 +13,7 @@ const NAMES = {
   table: ["Table", "Tabela"],
   quote: ["Quote", "Citação"],
   divider: ["Divider", "Divisor"],
+  code: ["Code block", "Bloco de código"],
   link: ["Link", "Link"],
 };
 
@@ -32,7 +33,7 @@ const all = BLOCKS.map(({ name }) => name);
 test("each block says what to type for the same", () => {
   assert.deepEqual(
     BLOCKS.map(({ keys }) => keys),
-    ["#", "-", "1.", "[ ]", "/table", ">", "---", "[ ]( )"],
+    ["#", "-", "1.", "[ ]", "/table", ">", "---", "```", "[ ]( )"],
   );
 });
 
@@ -57,6 +58,7 @@ test("what is typed next narrows it, in both languages", () => {
     "/lista": ["list", "numbered", "tasks"],
     "/lista n": ["numbered"],
     "/tarefas": ["tasks"],
+    "/codigo": ["code"],
     "/abela": [],
     "/zzz": [],
   };
@@ -108,6 +110,7 @@ test("puts each block in place of what was typed", () => {
     quote: ["/|", "> |"],
     link: ["/|", "[|]()"],
     divider: ["/|", "---\n|"],
+    code: ["um\n/|\ndois", "um\n```\n|\n```\ndois"],
   };
   for (const [name, [before, wanted]] of Object.entries(cases)) {
     assert.equal(

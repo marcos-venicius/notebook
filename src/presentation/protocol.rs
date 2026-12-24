@@ -114,6 +114,12 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("page/dom/settings.js"),
     ),
+    ("/lib/code.js", JS, include_bytes!("page/lib/code.js")),
+    (
+        "/lib/languages.js",
+        JS,
+        include_bytes!("page/lib/languages.js"),
+    ),
     ("/lib/columns.js", JS, include_bytes!("page/lib/columns.js")),
     ("/lib/find.js", JS, include_bytes!("page/lib/find.js")),
     ("/lib/help.js", JS, include_bytes!("page/lib/help.js")),

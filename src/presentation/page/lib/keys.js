@@ -1,6 +1,7 @@
 // What the editor's own keys do, each as a function from a state to the change
 // it makes, or null when the key means nothing there.
 
+import { breakCode, eraseCode, indentCode, outdentCode } from "./code.js";
 import { toggle, toggleLink } from "./format.js";
 import { indentItems, leaveList, leaveQuote, outdentItems } from "./lists.js";
 
@@ -10,10 +11,17 @@ export const FORMATS = {
   italic: (state) => toggle(state, "italic"),
   underline: (state) => toggle(state, "underline"),
   link: toggleLink,
+  code: (state) => toggle(state, "code"),
 };
 
 export const KEYS = [
-  { key: "Tab", change: indentItems },
-  { key: "Shift-Tab", change: outdentItems },
-  { key: "Enter", change: (state) => leaveList(state) ?? leaveQuote(state), pass: true },
+  { key: "Tab", change: (state) => indentCode(state) ?? indentItems(state) },
+  { key: "Shift-Tab", change: (state) => outdentCode(state) ?? outdentItems(state) },
+  {
+    key: "Enter",
+    change: (state) => breakCode(state) ?? leaveList(state) ?? leaveQuote(state),
+    pass: true,
+  },
+  { key: "Backspace", change: (state) => eraseCode(state, false), pass: true },
+  { key: "Delete", change: (state) => eraseCode(state, true), pass: true },
 ];

@@ -254,7 +254,8 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
     with `WEBKIT_SHOW_COMPOSITING_DEBUG_VISUALS=1`. In a paragraph of more than 20,000 characters
     the library leaves out what is off screen, and a column may be blank.
 - **How the editor is built**: `page/lib/look.js` says how a note looks, `lists.js` and `format.js`
-  what each key and click changes, `note.js` reads the syntax tree and `keys.js` ties keys to
+  what each key and click changes, `code.js` the keys inside a block of code, `languages.js` the
+  languages it is colored in and what each part looks like, `note.js` reads the syntax tree and `keys.js` ties keys to
   changes. They use the library's state and tree, never its view, so `node --test` covers them.
   `page/dom/editor.js` uses the view, with `table.js` and `blocks.js` beside it, and no other module
   does. The library itself is

@@ -2,6 +2,7 @@
 // draw with the library (NFR-08). The rules are in lib/; here they meet the screen, the
 // keyboard and the mouse.
 
+import { isInBlock, lineUnder, skipsFence } from "../lib/code.js";
 import {
   countOf,
   currentMatch,
@@ -42,21 +43,23 @@ import { Columns } from "./columns.js";
 import { scroller } from "./scroller.js";
 import { drawnTables, enterTable, goToRow } from "./table.js";
 
-/** A bullet, a checkbox or a divider, in place of its mark. */
+/** A bullet, a checkbox, a divider or the language of a block, in place of its mark. */
 class Sign extends WidgetType {
-  constructor(kind, on) {
+  constructor({ kind, on, name }) {
     super();
     this.kind = kind;
     this.on = on;
+    this.name = name;
   }
 
   eq(other) {
-    return other.kind === this.kind && other.on === this.on;
+    return other.kind === this.kind && other.on === this.on && other.name === this.name;
   }
 
   toDOM(view) {
     const sign = document.createElement("span");
     sign.className = this.kind;
+    sign.textContent = this.name ?? "";
     if (this.kind === "check") {
       sign.role = "checkbox";
       sign.ariaChecked = String(this.on);
@@ -81,13 +84,14 @@ class Sign extends WidgetType {
 function decorate(view) {
   const all = [];
   const atomic = [];
-  for (const { kind, from, to, name, on } of lookOf(view.state, view.visibleRanges)) {
+  for (const one of lookOf(view.state, view.visibleRanges)) {
+    const { kind, from, to, name } = one;
     if (kind === "line") {
       all.push(Decoration.line({ class: name }).range(from));
     } else if (kind === "style") {
       all.push(Decoration.mark({ class: name }).range(from, to));
     } else {
-      const widget = kind === "hide" ? undefined : new Sign(kind, on);
+      const widget = kind === "hide" ? undefined : new Sign(one);
       const range = Decoration.replace({ widget }).range(from, to);
       all.push(range);
       atomic.push(range);
@@ -211,9 +215,25 @@ function halfScreen(forward) {
   };
 }
 
+/** Up or down over the fence that closes a block of code (FR-62). */
+function overFence(view, forward) {
+  const { main } = view.state.selection;
+  if (!main.empty) {
+    return false;
+  }
+  const next = view.moveVertically(main, forward);
+  const change = forward ? lineUnder(view.state, next.head) : null;
+  if (!change && !skipsFence(view.state, next.head)) {
+    return false;
+  }
+  const selection = EditorSelection.create([view.moveVertically(next, forward)]);
+  view.dispatch(change ?? { selection, userEvent: "select" }, { scrollIntoView: true });
+  return true;
+}
+
 const keys = [
-  { key: "ArrowDown", run: (view) => enterTable(view, true) },
-  { key: "ArrowUp", run: (view) => enterTable(view, false) },
+  { key: "ArrowDown", run: (view) => enterTable(view, true) || overFence(view, true) },
+  { key: "ArrowUp", run: (view) => enterTable(view, false) || overFence(view, false) },
   ...[
     { key: "Enter", change: endDraft, pass: true },
     { key: "Backspace", change: (state) => eraseBeside(state, false), pass: true },
@@ -221,7 +241,11 @@ const keys = [
     ...KEYS,
   ].map(bound),
   { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
-  { key: "Backspace", run: deleteMarkupBackward },
+  {
+    key: "Backspace",
+    run: (view) =>
+      !isInBlock(view.state, view.state.selection.main.head) && deleteMarkupBackward(view),
+  },
 ];
 
 /** Where a note never seen is. */

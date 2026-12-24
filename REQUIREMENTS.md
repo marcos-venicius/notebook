@@ -48,10 +48,11 @@ What is still to be decided is in section 13.
 - **FR-01** The note is **always shown formatted and always editable**. There is no source
   view and no preview mode.
 - **FR-02** Supported blocks: paragraphs, headings, bulleted lists, numbered lists, task lists,
-  tables, quotes and dividers. Supported inline formats: bold, italic, underline and links.
+  tables, quotes, dividers and code. Supported inline formats: bold, italic, underline, code and
+  links.
 - **FR-03** Typing Markdown formats as it is typed: `# ` to `###### ` for headings, `- ` for a
   bullet, `1. ` for a numbered item, `[ ] ` for a task, `> ` for a quote, `---` for a divider,
-  `**bold**`, `*italic*` and `[text](address)`. `---` right under a paragraph is a divider too: a
+  `**bold**`, `*italic*`, `` `code` `` and `[text](address)`. `---` right under a paragraph is a divider too: a
   blank line goes between them, since Markdown would make the paragraph a heading.
 - **FR-04** The Markdown marks are hidden, except those of the element the caret is in, which
   show dimmed so that they can be edited. A heading's `#` marks show in the left margin, so
@@ -59,10 +60,30 @@ What is still to be decided is in section 13.
   checkbox, and the caret never stops before a bullet or a checkbox.
 - **FR-05** **Underline** has no Markdown syntax. `Alt+U` applies it, since `Ctrl+U` moves
   through the note (FR-57), and it is written in the file as `<u>text</u>`.
-- **FR-06** `Ctrl+B`, `Ctrl+I`, `Alt+U` and `Ctrl+K` apply or remove bold, italic, underline
-  and a link on the selection. With no selection, they put the marks around the caret, or take
+- **FR-06** `Ctrl+B`, `Ctrl+I`, `Alt+U`, `Ctrl+E` and `Ctrl+K` apply or remove bold, italic,
+  underline, inline code and a link on the selection. With no selection, they put the marks around the caret, or take
   off the format it is in. Over several lines, each line gets its own marks. A new link leaves
   the caret in its address.
+- **FR-61** **Inline code** is set in the font of code, on a background of its own. Nothing is
+  formatted inside it: another format goes around the whole of it, and code put on text that has
+  other formats takes them off. Code that has backticks in it gets more of them as its mark. It
+  works in a table's cell too.
+- **FR-62** **Blocks of code**, in a box of their own.
+  - Typing ` ``` ` in an empty line opens a block, closed below; the language may follow, and
+    `Enter` goes to the code. The menu of blocks (FR-13) has it too.
+  - The fences, the lines of backticks, show dimmed with the caret in the block. Away from it only
+    the name of the language shows, in the box's corner. The text does not move between the two.
+  - The code is colored in shell, JSON, JavaScript, TypeScript, HTML, CSS, Python, Rust, Go, SQL,
+    YAML, TOML, C and C++, with the colors `mark` has. In any other language it has none.
+  - Everything typed inside is text: no mark formats, `/` opens no menu and the shortcuts of the
+    formats do nothing. Long lines wrap.
+  - `Enter` keeps the indentation of the line. `Tab` and `Shift+Tab` indent and outdent the lines
+    selected by two spaces.
+  - `↓` in the last line leaves the block, and makes a line under it when the note ends there.
+    Typing the closing ` ``` ` again leaves it too.
+  - `Backspace` and `Delete` never join a line of text with a fence. They take a block with no code
+    away whole. `Backspace` right after the opening ` ``` ` turns the code back into text.
+  - Code indented by four spaces, with no fences, shows in the same box, with no colors.
 - **FR-07** Clicking a task's checkbox checks or unchecks it. A checked task shows dimmed.
 - **FR-08** `Ctrl+click` on a link opens it: a web address in the browser, another note in a
   tab. A plain click places the caret. Only `http`, `https` and `mailto` addresses leave
@@ -87,15 +108,15 @@ What is still to be decided is in section 13.
   - The bar stays open when the tab changes, and looks in the note shown.
 - **FR-57** `Ctrl+D` and `Ctrl+U` move half a screen down and up, as in Helix: the page scrolls and
   the caret goes with it. With a selection, it is dropped.
-- **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (code blocks,
-  images, raw HTML and so on) is shown as plain text and is written back unchanged. Opening a
+- **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (images,
+  raw HTML and so on) is shown as plain text and is written back unchanged. Opening a
   note and saving it with no edits leaves the file identical, byte for byte.
   A file that is not UTF-8 text is not opened, since showing and saving it could lose some of it.
 
 ## 4. Inserting blocks with `/`
 
 - **FR-13** Typing `/` at the start of an empty paragraph opens a menu of blocks: heading,
-  list, numbered list, task list, table, quote, divider and link. Each entry shows the
+  list, numbered list, task list, table, quote, divider, code block and link. Each entry shows the
   Markdown that does the same. Any empty line of the note will do, but not one inside a quote, a
   list or code, where a `/` is only a `/`.
 - **FR-14** Typing narrows the list, `↑` and `↓` move, `Enter` or a click inserts and `Esc`
@@ -340,6 +361,7 @@ They work as in `csview`:
 | `Ctrl+T` / `Ctrl+W`                   | New tab / close tab              |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab              |
 | `Ctrl+B` / `Ctrl+I` / `Alt+U`         | Bold / italic / underline        |
+| `Ctrl+E`                              | Inline code                      |
 | `Ctrl+K`                              | Link                             |
 | `/`                                   | Insert a block                   |
 | `Tab` / `Shift+Tab`                   | In a table: next / previous cell |
@@ -396,7 +418,7 @@ mouse, the menus and every shortcut of section 10 work the same in both.
 - Themes other than the two Sereno ones
 - Windows and macOS
 - Sync, accounts and collaboration
-- Images, code blocks and formulas as formatted content (FR-12 keeps them intact)
+- Images and formulas as formatted content (FR-12 keeps them intact)
 
 ## 13. Open items
 

@@ -1,15 +1,19 @@
-// Bold, italic, underline and links on the selection (FR-05, FR-06), and
+// Bold, italic, underline, inline code and links on the selection (FR-05, FR-06), and
 // what typing turns into a block (FR-03).
 
 import { EditorSelection } from "../vendor/codemirror.js";
-import { nodesIn, underlinesIn } from "./note.js";
+import { isInBlock, typedCode } from "./code.js";
+import { codeOf, nodesIn, underlinesIn } from "./note.js";
 
+/** The formats code has none of. */
+const FORMATS = ["bold", "italic", "underline"];
 const MARKS = {
   bold: ["**", "**"],
   italic: ["*", "*"],
   underline: ["<u>", "</u>"],
+  code: ["`", "`"],
 };
-const NODES = { bold: "StrongEmphasis", italic: "Emphasis", link: "Link" };
+const NODES = { bold: "StrongEmphasis", italic: "Emphasis", link: "Link", code: "InlineCode" };
 
 /** What stands before a line's text: quote, list and heading marks. */
 const BLOCK_MARKS = /(?:\s*(?:>|(?:[-+*]|\d{1,9}[.)]|#{1,6}|\[[ xX]\])(?=\s)))*\s*/;
@@ -21,6 +25,9 @@ function stretches(state, kind, from, to) {
     return underlinesIn(state, line.from, line.to).filter((s) => s.from <= to && s.to >= from);
   }
   return nodesIn(state, NODES[kind], from, to).map((node) => {
+    if (kind === "code") {
+      return codeOf(state, node);
+    }
     const [open, close] = node.getChildren(kind === "link" ? "LinkMark" : "EmphasisMark");
     return { from: node.from, innerFrom: open.to, innerTo: close.from, to: node.to };
   });
@@ -32,7 +39,7 @@ function stretches(state, kind, from, to) {
  */
 function uncrossed(state, kind, segment) {
   let pieces = [segment];
-  for (const other of ["bold", "italic", "underline", "link"].filter((one) => one !== kind)) {
+  for (const other of [...FORMATS, "link"].filter((one) => one !== kind)) {
     for (const stretch of stretches(state, other, segment.from, segment.to)) {
       pieces = pieces.flatMap((piece) => cut(piece, stretch));
     }
@@ -65,6 +72,9 @@ function segments(state, { from, to }) {
   const found = [];
   for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
     const line = state.doc.line(n);
+    if (isInBlock(state, line.to)) {
+      continue;
+    }
     const text = line.from + line.text.match(BLOCK_MARKS)[0].length;
     const segment = trimmed(state, Math.max(from, text), Math.min(to, line.to));
     if (segment) {
@@ -74,6 +84,34 @@ function segments(state, { from, to }) {
   return found;
 }
 
+/** `part`, with all of the inline code it has some of, since nothing is formatted inside it. */
+function withCode(state, part) {
+  const touched = stretches(state, "code", part.from, part.to).filter(
+    ({ from, to }) => from < part.to && to > part.from,
+  );
+  return {
+    from: Math.min(part.from, ...touched.map(({ from }) => from)),
+    to: Math.max(part.to, ...touched.map(({ to }) => to)),
+  };
+}
+
+/** The formats that are whole from `from` to `to`. */
+const within = (state, from, to) =>
+  FORMATS.flatMap((kind) => stretches(state, kind, from, to)).filter(
+    (stretch) => stretch.from >= from && stretch.to <= to,
+  );
+
+/** The marks for `text`: code has more backticks around it than in it, and a space beside them. */
+function marksFor(kind, text) {
+  if (kind !== "code") {
+    return MARKS[kind];
+  }
+  const runs = (text.match(/`+/g) ?? []).map((run) => run.length);
+  const ticks = "`".repeat(Math.max(0, ...runs) + 1);
+  const pad = /^`|`$/.test(text) ? " " : "";
+  return [ticks + pad, pad + ticks];
+}
+
 /** Applies `kind` to the selection, or removes it where all of it has it. */
 export function toggle(state, kind) {
   const { main } = state.selection;
@@ -81,7 +119,9 @@ export function toggle(state, kind) {
 }
 
 function toggleSelected(state, kind, main) {
-  const selected = segments(state, main).flatMap((part) => uncrossed(state, kind, part));
+  const selected = segments(state, main)
+    .map((part) => (kind === "code" ? part : withCode(state, part)))
+    .flatMap((part) => uncrossed(state, kind, part));
   const parts = selected.map(({ from, to }) => {
     const near = stretches(state, kind, from, to);
     // Marks at the ends of the selection count as selected text.
@@ -94,8 +134,7 @@ function toggleSelected(state, kind, main) {
     return null;
   }
   const remove = parts.every((part) => part.has);
-  const [open, close] = MARKS[kind];
-  const changes = parts.flatMap(({ near, from, to }) => {
+  const plans = parts.map(({ near, from, to }) => {
     const pieces = remove
       ? near.flatMap((s) => [
           ...uncrossed(state, kind, { from: s.innerFrom, to: from }),
@@ -107,31 +146,45 @@ function toggleSelected(state, kind, main) {
             to: Math.max(to, ...near.map((s) => s.innerTo)),
           },
         ];
-    return [
-      ...near.flatMap((s) => [
+    // Inside code, the marks of the formats it had would be text.
+    const isCoded = kind === "code" && !remove;
+    return { pieces, gone: isCoded ? [...near, ...within(state, from, to)] : near };
+  });
+  // First without the old marks, since what is left says which the new ones are.
+  const erase = state.changes(
+    plans.flatMap(({ gone }) =>
+      gone.flatMap((s) => [
         { from: s.from, to: s.innerFrom },
         { from: s.innerTo, to: s.to },
       ]),
-      ...pieces.flatMap((piece) => [
-        { from: piece.from, insert: open },
-        { from: piece.to, insert: close },
-      ]),
-    ];
-  });
-  return around(state, changes, parts[0].from, parts.at(-1).to);
-}
-
-/** `changes`, with the text from `from` to `to` left selected without its marks. */
-function around(state, changes, from, to) {
-  const set = state.changes(changes);
+    ),
+  );
+  const bare = state.update({ changes: erase, filter: false }).state;
+  const write = bare.changes(
+    plans.flatMap(({ pieces }) =>
+      pieces.flatMap((piece) => {
+        const [from, to] = [erase.mapPos(piece.from), erase.mapPos(piece.to)];
+        const [open, close] = marksFor(kind, bare.sliceDoc(from, to));
+        return [
+          { from, insert: open },
+          { from: to, insert: close },
+        ];
+      }),
+    ),
+  );
+  const [from, to] = [erase.mapPos(parts[0].from), erase.mapPos(parts.at(-1).to)];
   return {
-    changes: set,
-    selection: EditorSelection.single(set.mapPos(from, 1), set.mapPos(to, -1)),
+    changes: erase.compose(write),
+    // The text stays selected, without its marks.
+    selection: EditorSelection.single(write.mapPos(from, 1), write.mapPos(to, -1)),
     userEvent: "input",
   };
 }
 
 function toggleAtCaret(state, kind, pos) {
+  if (isInBlock(state, pos)) {
+    return null;
+  }
   const [open, close] = MARKS[kind];
   const inside = stretches(state, kind, pos, pos).at(-1);
   if (inside) {
@@ -150,6 +203,9 @@ function toggleAtCaret(state, kind, pos) {
       userEvent: "input",
     };
   }
+  if (isInCode(state, pos)) {
+    return null;
+  }
   return {
     changes: { from: pos, insert: open + close },
     selection: { anchor: pos + open.length },
@@ -157,11 +213,18 @@ function toggleAtCaret(state, kind, pos) {
   };
 }
 
-/** Whether `pos` is between the stars of `kind` with nothing in them yet. */
+/** Whether `pos` is in inline code, where a mark is only text. */
+const isInCode = (state, pos) =>
+  stretches(state, "code", pos, pos).some(({ from, to }) => from < pos && to > pos);
+
+/** Whether `pos` is between the marks of `kind` with nothing in them yet. */
 function isBetween(state, kind, pos) {
   const line = state.doc.lineAt(pos);
   const before = line.text.slice(0, pos - line.from);
   const after = line.text.slice(pos - line.from);
+  if (kind === "code") {
+    return before.match(/`*$/)[0].length === 1 && after.match(/`*/)[0].length === 1;
+  }
   const stars = Math.min(before.match(/\**$/)[0].length, after.match(/\**/)[0].length);
   return kind === "bold" ? stars > 1 : stars % 2 === 1;
 }
@@ -180,8 +243,9 @@ export function toggleLink(state) {
       userEvent: "input",
     };
   }
-  const part = main.empty ? main : segments(state, main)[0];
-  if (!part) {
+  const isText = isInBlock(state, main.head) || isInCode(state, main.head);
+  const [part] = main.empty ? [main] : segments(state, main).map((one) => withCode(state, one));
+  if (!part || (main.empty && isText)) {
     return null;
   }
   return {
@@ -202,14 +266,15 @@ export function linkAt(state, pos) {
 }
 
 /**
- * What typing `text` at the caret does besides typing it: `[ ] ` starts a
- * task, and the last `-` of `---` leaves the paragraph above it a paragraph
+ * What typing `text` at the caret does besides typing it: a block of code has
+ * its own rules, and no others; `[ ] ` starts a task, and the last `-` of `---` leaves the paragraph above it a paragraph
  * instead of making it a heading.
  */
 export function typed(state, from, to, text) {
   const line = state.doc.lineAt(from);
-  if (from !== to || from !== line.to) {
-    return null;
+  const code = from === to ? typedCode(state, from, text) : null;
+  if (code || from !== to || from !== line.to || isInBlock(state, from)) {
+    return code;
   }
   const start = line.text.match(/(?: {0,3}> ?)*/)[0].length;
   const own = line.text.slice(start);

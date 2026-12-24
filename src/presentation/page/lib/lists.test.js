@@ -269,6 +269,16 @@ test("the caret never lands before a bullet", () => {
   }
 });
 
+test("the caret stays out of the indentation a block of code has in an item", () => {
+  const text = "- ```\n  a\n\n  ```|";
+  assert.equal(snap(note(text), 6, 5), 8);
+  assert.equal(snap(note(text), 7, 8), 5, "left from the code, to the line above");
+  assert.equal(snap(note(text), 8, 5), 8);
+  assert.equal(snap(note(text), 10, 9), 10);
+  assert.equal(snap(note("> ```\n> a|"), 6, 5), 6, "the marks of a quote show");
+  assert.equal(snap(note("```\n  a|"), 4, 3), 4);
+});
+
 test("the parts of an item's first line", () => {
   const parts = (text) => {
     const state = note(text);

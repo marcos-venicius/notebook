@@ -5,14 +5,19 @@ import {
   commonmarkLanguage,
   ensureSyntaxTree,
   Language,
+  parseCode,
   Table,
   TaskList,
 } from "../vendor/codemirror.js";
+import { parserOf } from "./languages.js";
 
-/** CommonMark with task lists, and tables so that they are not taken for text. */
+/**
+ * CommonMark with task lists, tables so that they are not taken for text, and
+ * the code of each block read in its own language.
+ */
 export const noteLanguage = new Language(
   commonmarkLanguage.data,
-  commonmarkLanguage.parser.configure([Table, TaskList]),
+  commonmarkLanguage.parser.configure([Table, TaskList, parseCode({ codeParser: parserOf })]),
 );
 
 /** What can be in a table's cell: the same, on one line and with no blocks. */
@@ -90,4 +95,16 @@ function underlineOf(state, tag) {
     }
   }
   return null;
+}
+
+/**
+ * Where a stretch of inline code (FR-61) is, with and without its marks. A
+ * space at each end, which keeps a backtick in the code apart from the mark,
+ * goes with the marks.
+ */
+export function codeOf(state, node) {
+  const [open, close] = node.getChildren("CodeMark");
+  const text = state.sliceDoc(open.to, close.from);
+  const pad = /^ .*[^ ].* $/s.test(text) ? 1 : 0;
+  return { from: node.from, innerFrom: open.to + pad, innerTo: close.from - pad, to: node.to };
 }

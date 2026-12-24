@@ -11,8 +11,10 @@ nothing is ever sent to or fetched from the network.
 
 ## Features
 
-- **Always formatted.** Headings, bold, italic, underline, links, lists, tasks, quotes and
-  dividers take shape as you type, and the Markdown marks show only where the caret is.
+- **Always formatted.** Headings, bold, italic, underline, links, lists, tasks, quotes,
+  dividers and code take shape as you type, and the Markdown marks show only where the caret is.
+- **Code**, inline or in blocks colored in 14 languages, where `Enter` and `Tab` keep to the
+  indentation.
 - **Tables** you write in directly: `Tab` goes from cell to cell, a `+` adds a row or a column, and
   a right click inserts, aligns or deletes.
 - **A menu of blocks**: type `/` in an empty line, for when you do not recall the mark.
@@ -25,9 +27,8 @@ nothing is ever sent to or fetched from the network.
   columns side by side, so that a whole note can be seen at once. A button gives the text the whole
   width of the window.
 - **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
-- **Nothing in a file is lost.** Markdown that Notebook does not format, such as images and code
-  blocks, shows as text and is written back as it was. A note changed by another program offers to
-  reload.
+- **Nothing in a file is lost.** Markdown that Notebook does not format, such as images, shows as
+  text and is written back as it was. A note changed by another program offers to reload.
 - **Light and dark themes** (Sereno), following the system or chosen, and the interface in English
   or Brazilian Portuguese.
 
@@ -67,7 +68,7 @@ has a search. The shortcuts used most:
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`  | Next / previous tab          |
 | `/`                            | Insert a block               |
 | `Ctrl+B` / `Ctrl+I` / `Alt+U`  | Bold / italic / underline    |
-| `Ctrl+K`                       | Link                         |
+| `Ctrl+E` / `Ctrl+K`            | Inline code / link           |
 | `Ctrl+F`                       | Find in the note             |
 | `Ctrl+D` / `Ctrl+U`            | Half a screen down / up      |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / back to 100% |

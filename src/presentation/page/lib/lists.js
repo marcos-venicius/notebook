@@ -2,6 +2,7 @@
 // Every function takes a state and gives the change to make, or null when
 // there is none.
 
+import { blockAt } from "./code.js";
 import { nodesIn } from "./note.js";
 
 /** The width of a tab, as Markdown counts it. */
@@ -299,17 +300,26 @@ export function renumber(transaction) {
   return rewrite.changes();
 }
 
+/** The first place in the line of `pos` where the caret may be. */
+function startAt(state, pos) {
+  const item = itemAt(state, pos);
+  if (item) {
+    const { ordered, mark, content } = partsOf(state, item);
+    return ordered ? mark.from : content;
+  }
+  const line = state.doc.lineAt(pos);
+  const block = blockAt(state, pos);
+  return block?.depth === 0 ? block.startOf(line) : line.from;
+}
+
 /**
  * Where the caret goes when it lands on `pos`: never before a bullet, which
- * stands for its mark. Moving left from the text goes to the line above.
+ * stands for its mark, nor before the code of a block in an item, whose
+ * indentation is hidden. Moving left from the text goes to the line above.
  */
 export function snap(state, pos, before) {
-  const item = itemAt(state, pos);
-  if (!item) {
-    return pos;
-  }
-  const { line, ordered, mark, content } = partsOf(state, item);
-  const start = ordered ? mark.from : content;
+  const line = state.doc.lineAt(pos);
+  const start = startAt(state, pos);
   if (pos >= start) {
     return pos;
   }

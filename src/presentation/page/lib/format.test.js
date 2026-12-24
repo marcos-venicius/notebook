@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { EditorState } from "../vendor/codemirror.js";
 import { linkAt, toggle, toggleLink, typed } from "./format.js";
 import { after, note } from "./support.test.js";
 
@@ -226,4 +227,99 @@ test("every change can be undone as an edit", () => {
   ]) {
     assert.match(change(note(text)).userEvent, /^input/, text);
   }
+});
+
+const code = (state) => toggle(state, "code");
+
+test("inline code goes around the selection, and comes off", () => {
+  check(code, [
+    ["a |b| c", "a `|b|` c"],
+    ["a `|b|` c", "a |b| c"],
+    ["a |`b`| c", "a |b| c"],
+    ["`a |b| c`", "`a` |b| `c`"],
+    ["|a `b` c|", "`|a b c|`"],
+    ["|a\n- b|", "`|a`\n- `b|`"],
+    ["a|", "a`|`"],
+    ["a `|` b", "a | b"],
+    ["`|", "``|`"],
+    ["|`", "`|``"],
+    ["a `|``", "a ``|```"],
+    ["a `b|`", "a b|"],
+    ["`` |a`b| ``", "|a`b|"],
+  ]);
+});
+
+test("code with backticks in it has more of them around", () => {
+  check(code, [
+    ["|a`b|", "``|a`b|``"],
+    ["|`a|", "`` |`a| ``"],
+    ["|a`|", "`` |a`| ``"],
+    ["|a``b`c|", "```|a``b`c|```"],
+  ]);
+});
+
+test("a format is not put inside code, nor left there", () => {
+  check(code, [
+    ["|a **b** *c* <u>d</u>|", "`|a b c d|`"],
+    ["**a |b** c|", "**a `|b`** `c|`"],
+    ["**|a|**", "**`|a|`**"],
+    ["|[a](b)|", "`|[a](b)|`"],
+    ["<u>x</u> |a|", "<u>x</u> `|a|`"],
+    ["**a**|b|", "**a**`|b|`"],
+    ["|b|**a**", "`|b|`**a**"],
+    ["|**a** b|", "`|a b|`"],
+  ]);
+  check(bold, [
+    ["`a |b| c`", "**|`a b c`|**"],
+    ["|x `a| b`", "**|x `a b`|**"],
+    ["`a` |b|", "`a` **|b|**"],
+    ["`a`|b|", "`a`**|b|**"],
+    ["|b|`a`", "**|b|**`a`"],
+    ["**`|a|`**", "|`a`|"],
+    ["`a|b`", null],
+    ["**`a|b`**", "`a|b`"],
+    ["|`a`", "**|**`a`"],
+    ["`a`|", "`a`**|**"],
+    ["**a** `|`", "**a** `**|**`"],
+  ]);
+  check(toggleLink, [
+    ["`a|b`", null],
+    ["`a |b| c`", "[`a b c`](|)"],
+    ["|`a`", "[|]()`a`"],
+  ]);
+});
+
+test("nothing formats a block of code", () => {
+  for (const change of [bold, italic, underline, code, toggleLink]) {
+    check(change, [
+      ["```\na|b\n```", null],
+      ["```\n|ab|\n```", null],
+      ["    a|b", null],
+      ["```|\n```", null],
+    ]);
+  }
+  check(bold, [["|a\n```\nb\n```\nc|", "**|a**\n```\nb\n```\n**c|**"]]);
+});
+
+test("what is typed in a block of code stays as typed", () => {
+  const type = (text) => (state) => typed(state, ...ends(state), text);
+  const ends = ({ selection: { main } }) => [main.from, main.to];
+  check(type(" "), [["```\n[ ]|\n```", null]]);
+  check(type("-"), [["    a\n    --|", null]]);
+  check(type("`"), [
+    ["``|", "```|\n```"],
+    ["``|a|", null],
+    ["``|\na|", null],
+    ["```\na|\n```", null],
+    ["```|x\n```", "```|x\n```"],
+  ]);
+});
+
+test("the rules of the editor see a format as one edit", () => {
+  const rule = EditorState.transactionFilter.of((transaction) =>
+    transaction.isUserEvent("input")
+      ? transaction
+      : [transaction, { changes: { from: 0, insert: "x" }, sequential: true }],
+  );
+  assert.equal(after("**a** |b|", bold, rule), "**a** **|b|**");
 });

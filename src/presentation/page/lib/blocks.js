@@ -15,6 +15,7 @@ export const BLOCKS = [
   { name: "table", keys: "/table" },
   { name: "quote", keys: ">", starts: "> " },
   { name: "divider", keys: "---" },
+  { name: "code", keys: "```" },
   { name: "link", keys: "[ ]( )" },
 ];
 
@@ -82,6 +83,9 @@ export function insertBlock(state, name) {
   if (name === "divider") {
     insert = `${above}---\n`;
     caret = insert.length;
+  } else if (name === "code") {
+    insert = "```\n\n```";
+    caret = 4;
   } else if (name === "link") {
     insert = "[]()";
     caret = 1;

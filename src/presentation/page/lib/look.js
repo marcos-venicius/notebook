@@ -2,19 +2,22 @@
 // the caret is there, and the style of each stretch and line. It says so in
 // plain objects, which dom/editor.js turns into what the library draws.
 
+import { highlightTree } from "../vendor/codemirror.js";
+import { blockAt } from "./code.js";
+import { HIGHLIGHTER, nameIn } from "./languages.js";
 import { depthOf, partsOf } from "./lists.js";
-import { treeOf, underlinesIn } from "./note.js";
+import { codeOf, treeOf, underlinesIn } from "./note.js";
 
 /** Items deeper than this are drawn at this depth. */
 export const DEEPEST = 8;
 
-/** Shown as the plain text they are (FR-12), like code, which has no marks inside. */
+/** Shown as the plain text they are (FR-12). */
 const PLAIN = new Set(["Table", "Image"]);
 
 const STYLES = { StrongEmphasis: "strong", Emphasis: "emphasis" };
 
 /**
- * @typedef {{ kind: "hide" | "style" | "line" | "bullet" | "check" | "rule",
+ * @typedef {{ kind: "hide" | "style" | "line" | "bullet" | "check" | "rule" | "language",
  *   from: number, to: number, name?: string, on?: boolean }} Look
  */
 
@@ -97,6 +100,17 @@ class Looker {
       }
     } else if (name === "Link") {
       this.link(node);
+    } else if (name === "InlineCode") {
+      const { innerFrom, innerTo } = codeOf(this.state, node);
+      this.style(innerFrom, innerTo, "code");
+      this.mark(from, innerFrom, this.isNear(from, to));
+      this.mark(innerTo, to, this.isNear(from, to));
+    } else if (name === "FencedCode") {
+      this.fenced(node);
+    } else if (name === "CodeBlock") {
+      this.block(node);
+    } else if (name === "CodeText") {
+      this.colors(node);
     } else if (name === "Escape") {
       this.mark(from, from + 1, this.isNear(from, to));
     } else if (name === "Blockquote") {
@@ -152,6 +166,57 @@ class Looker {
     this.style(open.to, close.from, "link");
     this.mark(open.from, open.to, near);
     this.mark(close.from, node.to, near);
+  }
+
+  /** The box of a block of code, with the depth of the item it is in. */
+  block(node) {
+    const { doc } = this.state;
+    const depth = Math.min(depthOf(node), DEEPEST);
+    this.lines(node.from, node.to, depth < 0 ? "block" : `block item depth-${depth}`);
+    for (const [at, name] of [
+      [node.from, "block-start"],
+      [node.to, "block-end"],
+    ]) {
+      const { from } = doc.lineAt(at);
+      this.add("line", from, from, { name });
+    }
+  }
+
+  /**
+   * A block between fences (FR-62), which show dimmed with the caret in it.
+   * Away from it their lines stay, empty but for the name of the language.
+   */
+  fenced(node) {
+    this.block(node);
+    const { doc } = this.state;
+    const block = blockAt(this.state, node.from);
+    const near = this.isNear(node.from, node.to);
+    const opening = doc.line(block.first);
+    if (near) {
+      this.style(block.open.from, opening.to, "mark");
+    } else {
+      this.add("language", block.open.from, opening.to, { name: nameIn(block.info) });
+    }
+    if (block.close) {
+      this.mark(block.close.from, doc.line(block.last).to, near);
+    }
+    // The indentation that keeps it in an item, which the box has already.
+    const last = Math.min(block.last, doc.lineAt(this.to).number);
+    for (let n = Math.max(block.first + 1, doc.lineAt(this.from).number); n <= last; n++) {
+      const line = doc.line(n);
+      this.hide(block.quotesEnd(line), block.startOf(line));
+    }
+  }
+
+  /** The colors of the code on screen, as its language has them. */
+  colors({ from, to }) {
+    highlightTree(
+      treeOf(this.state, this.to),
+      HIGHLIGHTER,
+      (start, end, name) => this.style(Math.max(start, from), Math.min(end, to), name),
+      Math.max(from, this.from),
+      Math.min(to, this.to),
+    );
   }
 
   /** An item's first line: the bullet, number or checkbox in place of its mark. */

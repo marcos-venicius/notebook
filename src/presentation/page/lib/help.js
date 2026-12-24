@@ -25,6 +25,7 @@ export const SUBJECTS = [
       { id: "bold", detail: false, ways: [{ typed: "bold" }, { action: "bold" }] },
       { id: "italic", detail: false, ways: [{ typed: "italic" }, { action: "italic" }] },
       { id: "underline", detail: true, ways: [{ action: "underline" }] },
+      { id: "code", detail: false, ways: [{ typed: "code" }, { action: "code" }] },
       { id: "link", detail: false, ways: [{ typed: "link" }, { action: "link" }] },
       { id: "open_link", detail: true, ways: [{ words: "ctrl_click" }] },
       { id: "item", detail: true, ways: [{ key: "Enter" }] },
@@ -43,6 +44,9 @@ export const SUBJECTS = [
     entries: [
       { id: "menu", detail: true, ways: [{ type: "/" }] },
       { id: "insert", detail: false, ways: [{ key: "↓" }, { key: "↑" }, { key: "Enter" }] },
+      { id: "code", detail: true, ways: [{ type: "```" }, { key: "Enter" }] },
+      { id: "code_keys", detail: true, ways: [{ key: "Tab" }, { key: "Shift+Tab" }] },
+      { id: "code_leave", detail: true, ways: [{ key: "↓" }] },
       { id: "table", detail: true, ways: [{ type: "/tabela" }, { type: "/table" }] },
       { id: "cell", detail: true, ways: [{ key: "Tab" }, { key: "Shift+Tab" }] },
       { id: "down", detail: true, ways: [{ key: "Enter" }, { key: "Esc" }] },

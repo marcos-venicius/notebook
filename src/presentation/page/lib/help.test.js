@@ -18,6 +18,7 @@ Writing:
   Bold: [**text**] [Ctrl+B]
   Italic: [*text*] [Ctrl+I]
   Underline: [Alt+U]
+  Inline code: [\`text\`] [Ctrl+E]
   Link: [[text](address)] [Ctrl+K]
   Open a link: [Ctrl+click]
   Next item of the list: [Enter]
@@ -28,6 +29,9 @@ Writing:
 Blocks and tables:
   Open the menu of blocks: [/]
   Choose and insert a block: [↓] [↑] [Enter]
+  Code block: [\`\`\`] [Enter]
+  Indent or outdent the code: [Tab] [Shift+Tab]
+  Leave the code block: [↓]
   Insert a table: [/tabela] [/table]
   Go to another cell: [Tab] [Shift+Tab]
   Go down a cell or leave the table: [Enter] [Esc]

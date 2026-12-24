@@ -186,14 +186,7 @@ test("a divider", () => {
 });
 
 test("what Notebook does not format shows as it is", () => {
-  for (const text of [
-    "```\n**a**\n```",
-    "    **a**",
-    "`**a**`",
-    "![**a**](b)",
-    "<div>\n**a**\n</div>",
-    "|**a**|b|\n|-|-|",
-  ]) {
+  for (const text of ["![**a**](b)", "<div>\n**a**\n</div>", "|**a**|b|\n|-|-|"]) {
     assert.deepEqual(looksPlain(text), [], text);
   }
 });
@@ -255,4 +248,98 @@ test("what a search found is a style like the others", () => {
     { from: 5, to: 6, names: ["strong"] },
     { from: 8, to: 10, names: [] },
   ]);
+});
+
+test("inline code, whose marks show with the caret in it", () => {
+  assert.deepEqual(away("a `**b**`"), ["style 3-8 code", "hide 2-3", "hide 8-9"]);
+  assert.deepEqual(looks("a `b|`"), ["style 3-4 code", "style 2-3 mark", "style 4-5 mark"]);
+  assert.deepEqual(away("`` `a ``"), ["style 3-5 code", "hide 0-3", "hide 5-8"]);
+  assert.deepEqual(looks("|``` a```").length, 3);
+});
+
+test("a block of code, with its fences only where the caret is", () => {
+  const box = ["line 0 block", "line 6 block", "line 12 block"];
+  const ends = ["line 0 block-start", "line 12 block-end"];
+  assert.deepEqual(away("```xx\n**a**\n```"), [...box, ...ends, "language 0-5 xx", "hide 12-15"]);
+  assert.deepEqual(looks("```xx\n**|a**\n```"), [
+    ...box,
+    ...ends,
+    "style 0-5 mark",
+    "style 12-15 mark",
+  ]);
+  const closing = (text) => looks(text).filter((look) => look.startsWith("style"));
+  assert.equal(closing("```xx\na\n```|").length, 2);
+  assert.equal(closing("|```xx\na\n```").length, 2);
+  assert.deepEqual(away("```\n```").slice(-2), ["language 0-3 ", "hide 4-7"]);
+  assert.deepEqual(
+    away("  a\n  ```\n  b\n  ```").filter((look) => look.startsWith("hide")),
+    ["hide 16-19", "hide 10-12", "hide 14-16"],
+    "the indentation goes only from the lines under the opening",
+  );
+  assert.deepEqual(looks("|a\n\n```xx y").slice(-1), ["language 3-10 xx"], "nothing closes it");
+});
+
+test("a block between no fences", () => {
+  assert.deepEqual(away("    **a**\n    b"), [
+    "line 0 block",
+    "line 10 block",
+    "line 0 block-start",
+    "line 10 block-end",
+  ]);
+});
+
+test("a block in an item or a quote", () => {
+  assert.deepEqual(away("- ```\n    a\n\n  ```"), [
+    "line 0 item depth-0",
+    "bullet 0-2",
+    "line 0 block item depth-0",
+    "line 6 block item depth-0",
+    "line 12 block item depth-0",
+    "line 13 block item depth-0",
+    "line 0 block-start",
+    "line 13 block-end",
+    "language 2-5 ",
+    "hide 15-18",
+    "hide 6-8",
+    "hide 13-15",
+  ]);
+  const deep = `${Array.from({ length: 11 }, (_, n) => `${"  ".repeat(n)}- `).join("a\n")}\`\`\``;
+  assert.ok(away(deep).some((look) => look.endsWith(`block item depth-${DEEPEST}`)));
+  const quote = away("> ```\n>  a\n> ```");
+  assert.ok(!quote.some((look) => look === "hide 8-9"), "a space of the code stays");
+  assert.ok(quote.includes("hide 6-8"), "but not the marks of the quote");
+});
+
+test("code has the colors of its language", () => {
+  const colors = (text, ranges) => looks(text, ranges).filter((look) => look.includes("code-"));
+  assert.deepEqual(colors('```js\nlet a = "b"; // c\n```\n\n|'), [
+    "style 6-9 code-keyword",
+    "style 14-17 code-string",
+    "style 19-23 code-comment",
+  ]);
+  assert.deepEqual(colors("> ```JS x\n> let a\n> /* b\n> c */\n> ```\n\n|"), [
+    "style 12-15 code-keyword",
+    "style 20-25 code-comment",
+    "style 27-31 code-comment",
+  ]);
+  assert.deepEqual(colors("```xx\nlet a\n```\n\n|"), []);
+  assert.deepEqual(colors("```\nlet a\n```\n\n|"), []);
+});
+
+test("only the code on screen is looked at", () => {
+  const text = "- ```js\n  let a\n  let b\n  let c\n  ```\n\n|";
+  const seen = looks(text, [{ from: 16, to: 23 }]);
+  assert.deepEqual(
+    seen.filter((look) => /code-|^hide/.test(look)),
+    ["hide 34-37", "hide 16-18", "style 18-21 code-keyword"],
+  );
+  assert.deepEqual(
+    seen.filter((look) => /line \d+ block item/.test(look)),
+    ["line 16 block item depth-0"],
+  );
+  const long = "```js\n/* a\nb\nc */\n```\n\n|";
+  assert.deepEqual(
+    looks(long, [{ from: 11, to: 12 }]).filter((look) => look.includes("code-")),
+    ["style 11-12 code-comment"],
+  );
 });

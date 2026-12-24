@@ -20,6 +20,16 @@ test("words are counted as they are read", () => {
     "1. um\n2) dois\n  10. três\n> 3. quatro": 4,
     "em 1990. Depois": 3,
     "1.a": 1,
+    "```js\num dois\n```\ntrês": 3,
+    "> ~~~ a b\n> um\n> ~~~": 1,
+    "- ```sh\n  um\n  ```\n1. ```x y\n   ```": 1,
+    "10. ```js\n    um\n    ```": 1,
+    "-  ```js\n   um\n   ```": 1,
+    "```um``` dois": 2,
+    "``` um ` dois": 2,
+    "`um dois` a``": 3,
+    "a ```b": 2,
+    "~~ a": 1,
     "| a | b |\n|---|---|\n| 1 | dois |": 4,
   };
   for (const [text, count] of Object.entries(cases)) {
