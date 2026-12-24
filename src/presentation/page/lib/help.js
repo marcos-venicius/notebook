@@ -106,6 +106,7 @@ export const SUBJECTS = [
       { id: "wheel", detail: false, ways: [{ words: "ctrl_wheel" }] },
       { id: "reset", detail: false, ways: [{ action: "zoom_reset" }] },
       { id: "columns", detail: true, ways: [] },
+      { id: "wide", detail: true, ways: [{ action: "wide" }] },
     ],
   },
   {

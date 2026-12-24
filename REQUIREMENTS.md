@@ -269,12 +269,16 @@ They work as in `csview`:
   - A cut between columns never goes through a line of text or a row of a table.
   - When the note ends before the last column that fits, those it has are centered.
   - The wheel goes on, or back, one column at a time, and the page follows the caret.
+- **FR-60** **Full width.** Text is set in a column narrow enough to read well, with the room left
+  at its sides. A button beside help, or `Alt+W`, has it take the whole width of the window
+  instead, and back. It holds for every note, and for the next time the app opens. In full width
+  there is one column at any zoom. The first line on screen stays there.
 
 ## 10. Interface
 
 - **FR-38** The window holds only the tab strip, the page and a status line. There is no
-  toolbar. The tab strip has the manager's button on its left and, on its right, help and
-  settings, in that order. Each button's tooltip shows its shortcut.
+  toolbar. The tab strip has the manager's button on its left and, on its right, full
+  width, help and settings, in that order. Each button's tooltip shows its shortcut.
 - **FR-39** The status line shows the note's folder and name, and its word count. The zoom takes
   the count's place while it is not 100%. The folder is shown from the notes folder, and whole for
   a note outside it. Marks, tags and addresses of links are not counted as words.
@@ -292,7 +296,8 @@ They work as in `csview`:
 - **FR-44** **Help.** `F1`, or the help button beside the settings, opens a dialog in the format of
   `csview`'s, which explains the whole app and not only its shortcuts:
   - on the left, a search field and the subjects, each with its number of entries: Writing, Blocks
-    and tables, Notes and folders, Tabs, Saving, Find and move around, Zoom, Settings and files;
+    and tables, Notes and folders, Tabs, Saving, Find and move around, Zoom and width, Settings and
+    files;
   - on the right, the subject picked: a sentence that introduces it, then its entries. An entry
     says what can be done, with a detail under it when it needs one, and how: the keys, the
     Markdown to type or the mouse gesture, each with its own look. Behavior that has no key, such
@@ -308,6 +313,7 @@ They work as in `csview`:
 - **FR-56** **The app opens as it was closed.** It brings back:
   - the tabs, in their order, and the one that was shown;
   - each tab's scroll position, caret and zoom;
+  - whether notes are in full width (FR-60);
   - the note manager: open or closed, which folders were open, its scroll and its selection;
   - the window's size, and whether it is maximized.
 
@@ -343,6 +349,7 @@ They work as in `csview`:
 | `Ctrl+D` / `Ctrl+U`                   | Half a screen down / up          |
 | `Ctrl+F`                              | Find in the note                 |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0`        | Zoom in / out / back to 100%     |
+| `Alt+W`                               | Full width                       |
 | `Ctrl+,`                              | Settings                         |
 | `F1`                                  | Help                             |
 | `j` / `k` or `↓` / `↑`                | In the manager: down / up        |

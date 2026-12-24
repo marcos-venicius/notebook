@@ -17,6 +17,9 @@ const SIZE = 18;
 /** How often a place may be looked for again while the note is being measured. */
 const TRIES = 30;
 
+/** Whether the desktop asks for less motion. */
+const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /**
  * Where a note is: `pos`, the start of the first line on screen, and `offset`,
  * how far that line is above the top, in pixels at 100%.
@@ -41,6 +44,8 @@ export class Columns {
     /** The scale the text is drawn at, on its way to that of `zoom`. */
     this.scale = 1;
     this.gliding = 0;
+    /** Whether the text takes the whole width (FR-60). */
+    this.wide = false;
     this.count = 1;
     this.width = 0;
     /** Where the note is, and whether it is still being taken there. */
@@ -177,11 +182,11 @@ export class Columns {
     const from = this.scale;
     const { count } = this;
     this.setZoom(zoom);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (count > 1 || this.count > 1) {
+      this.fadeIn();
       return;
     }
-    if (count > 1 || this.count > 1) {
-      this.veil.animate({ opacity: [0.8, 0] }, { duration: GLIDE * 1.5, easing: "ease-out" });
+    if (isStill()) {
       return;
     }
     const to = this.scale;
@@ -201,6 +206,22 @@ export class Columns {
     this.gliding = requestAnimationFrame(step);
   }
 
+  /** Gives the text the whole width, or a column to be read (FR-60). */
+  setWide(wide) {
+    if (wide !== this.wide) {
+      this.wide = wide;
+      this.host.classList.toggle("wide", wide);
+      this.resize();
+      this.fadeIn();
+    }
+  }
+
+  fadeIn() {
+    if (!isStill()) {
+      this.veil.animate({ opacity: [0.8, 0] }, { duration: GLIDE * 1.5, easing: "ease-out" });
+    }
+  }
+
   /** Takes the only column back to its place at once, before it is painted. */
   stay() {
     const [view] = this.views;
@@ -213,7 +234,15 @@ export class Columns {
   }
 
   resize() {
-    const { count, width } = columnsIn(this.host.clientWidth, SIZE * this.scale, this.zoom);
+    if (this.views.length === 0) {
+      return;
+    }
+    const { count, width } = columnsIn(
+      this.host.clientWidth,
+      SIZE * this.scale,
+      this.zoom,
+      this.wide,
+    );
     this.count = count;
     this.width = width;
     this.host.classList.toggle("many", count > 1);

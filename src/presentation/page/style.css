@@ -239,6 +239,10 @@ button:focus-visible {
   background: var(--strong);
 }
 
+.icon[aria-pressed="true"] {
+  color: var(--accent);
+}
+
 .icon svg {
   width: 17px;
   height: 17px;
@@ -1292,6 +1296,12 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   max-width: 38em;
   margin: 0 auto;
   padding: 2.5em min(2.2em, 12vw) 50vh;
+}
+
+/* Full width (FR-60). */
+#note.wide :where(.column > .cm-editor > .cm-scroller > .cm-content) {
+  max-width: none;
+  padding-inline: min(4em, 12vw);
 }
 
 /* One column, or several beside each other (FR-37). Each is a window on the

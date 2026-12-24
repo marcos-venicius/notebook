@@ -151,8 +151,13 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
             }
             Message::UseFolder { folder } => self.settle_in(&folder),
             Message::Settings { language, theme } => self.set(language, theme),
-            Message::Remember { manager, tabs } => {
+            Message::Remember {
+                wide,
+                manager,
+                tabs,
+            } => {
                 if self.restored {
+                    self.state.wide = wide;
                     self.state.manager = manager;
                     self.views = tabs.into_iter().map(|tab| (tab.id, tab.view)).collect();
                     self.keep(true);
@@ -210,7 +215,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
             self.desk.tabs_mut().select(id);
         }
         let manager = self.state.manager.clone();
-        effects.push(Effect::Tell(Reply::Restored { manager, tabs }));
+        effects.push(Effect::Tell(Reply::Restored {
+            wide: self.state.wide,
+            manager,
+            tabs,
+        }));
         effects
     }
 
@@ -718,17 +727,19 @@ mod tests {
         })
     }
 
-    fn restored(manager: ManagerView, tabs: &[(u64, View)]) -> Effect {
+    fn restored(wide: bool, manager: ManagerView, tabs: &[(u64, View)]) -> Effect {
         let tabs = tabs.iter().map(|&(id, view)| TabRead { id, view });
         Effect::Tell(Reply::Restored {
+            wide,
             manager,
             tabs: tabs.collect(),
         })
     }
 
-    fn remember(manager: ManagerView, tabs: &[(u64, View)]) -> Message {
+    fn remember(wide: bool, manager: ManagerView, tabs: &[(u64, View)]) -> Message {
         let tabs = tabs.iter().map(|&(id, view)| TabRead { id, view });
         Message::Remember {
+            wide,
             manager,
             tabs: tabs.collect(),
         }
@@ -762,7 +773,7 @@ mod tests {
             [
                 settings(Language::EnUs, Theme::System, None),
                 tree(&[]),
-                restored(ManagerView::default(), &[]),
+                restored(false, ManagerView::default(), &[]),
                 tabs(1, &[(1, "Untitled", false, None)]),
                 Effect::Reveal
             ]
@@ -1042,6 +1053,7 @@ mod tests {
         };
         let state = State {
             window: Some(window),
+            wide: true,
             manager: manager.clone(),
             tabs: vec![
                 kept("/notes/b.md", false, view(1)),
@@ -1065,7 +1077,7 @@ mod tests {
                 opened(1, "b"),
                 opened(2, "a"),
                 opened(3, "d"),
-                restored(manager, &[(1, view(1)), (2, view(3)), (3, view(4))]),
+                restored(true, manager, &[(1, view(1)), (2, view(3)), (3, view(4))]),
             ]
         );
         let Effect::Tell(Reply::Tabs { active, tabs }) = &effects[6] else {
@@ -1096,7 +1108,7 @@ mod tests {
             scroll: 9,
             ..ManagerView::default()
         };
-        session.receive(remember(manager.clone(), &[]));
+        session.receive(remember(false, manager.clone(), &[]));
         assert_eq!(session.memory.writes.get(), 0, "nothing was shown yet");
         session.receive(Message::Ready);
         session.receive(Message::NewTab);
@@ -1109,12 +1121,17 @@ mod tests {
             maximized: true,
         };
         session.resized(window);
-        let told = session.receive(remember(manager.clone(), &[(1, view(4)), (2, view(5))]));
+        let told = session.receive(remember(
+            true,
+            manager.clone(),
+            &[(1, view(4)), (2, view(5))],
+        ));
         assert_eq!(told, []);
         assert_eq!(
             session.memory.load(),
             State {
                 window: Some(window),
+                wide: true,
                 manager,
                 tabs: vec![kept(PATH, false, view(4))],
             }

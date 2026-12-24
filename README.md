@@ -22,7 +22,8 @@ nothing is ever sent to or fetched from the network.
 - **Open a note by its name** (`Ctrl+Space`), with a preview, and **find** text in it (`Ctrl+F`),
   ignoring case and accents.
 - **Zoom with no limit.** The text follows the width of the window and, from far away, flows into
-  columns side by side, so that a whole note can be seen at once.
+  columns side by side, so that a whole note can be seen at once. A button gives the text the whole
+  width of the window.
 - **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
 - **Nothing in a file is lost.** Markdown that Notebook does not format, such as images and code
   blocks, shows as text and is written back as it was. A note changed by another program offers to
@@ -70,6 +71,7 @@ has a search. The shortcuts used most:
 | `Ctrl+F`                       | Find in the note             |
 | `Ctrl+D` / `Ctrl+U`            | Half a screen down / up      |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / back to 100% |
+| `Alt+W`                        | Full width                   |
 | `Ctrl+,` / `F1`                | Settings / help              |
 
 `notebook --help` lists all of them. `notebook` hands the terminal back at once; `--foreground` keeps

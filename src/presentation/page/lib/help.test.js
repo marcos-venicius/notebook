@@ -66,11 +66,12 @@ Find and move around:
   Next or previous result: [Enter] [Shift+Enter]
   Close the search: [Esc]
   Half a screen down or up: [Ctrl+D] [Ctrl+U]
-Zoom:
+Zoom and width:
   Closer or farther: [Ctrl++] [Ctrl+=] [Ctrl+-]
   With the mouse: [Ctrl+wheel]
   Back to 100%: [Ctrl+0]
   See the whole note:
+  Full width: [Alt+W]
 Settings and files:
   Settings: [Ctrl+,]
   This help: [F1]

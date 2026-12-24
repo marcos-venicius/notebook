@@ -86,6 +86,8 @@ pub struct State {
     /// The window; none until it is first shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<Geometry>,
+    /// Whether notes take the whole width of the window (FR-60).
+    pub wide: bool,
     /// The note manager.
     pub manager: ManagerView,
     /// The tabs, in order.
@@ -134,6 +136,7 @@ mod tests {
             }]
         );
         assert_eq!(state.window, None);
+        assert!(!state.wide);
         assert_eq!(state.manager, ManagerView::default());
     }
 
@@ -141,6 +144,7 @@ mod tests {
     fn it_is_read_as_it_was_written() {
         let state = State {
             window: Some(geometry(800, 600)),
+            wide: true,
             manager: ManagerView {
                 open: true,
                 scroll: 30,

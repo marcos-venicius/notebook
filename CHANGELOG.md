@@ -29,6 +29,7 @@ this file is the record of how it got there.
   or to another note.
 - Zoom with `Ctrl++`, `Ctrl+-` or `Ctrl` and the mouse wheel, with no limit either way: the text
   follows the width of the window and, from far away, flows into columns side by side.
+- A button at the top, or `Alt+W`, has the text take the whole width of the window.
 - `Ctrl+F` finds text in the note, ignoring case and accents.
 - `Ctrl+,` opens the settings: language, theme and notes folder. Changes apply at once.
 - `F1` opens the help, which explains the whole app and has a search. `notebook --help` lists the

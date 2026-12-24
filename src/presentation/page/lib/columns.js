@@ -8,15 +8,17 @@ const MARGIN = 2.2;
 
 /**
  * How many columns fit in a page `width` pixels wide, and how wide each is.
- * There is only one at 100% or closer, however wide the page.
+ * There is only one at 100% or closer, however wide the page, and in full
+ * width (FR-60).
  * @param {number} width
  * @param {number} em the size of the text, in pixels
  * @param {number} zoom in steps from 100%
+ * @param {boolean} wide whether notes are in full width
  */
-export function columnsIn(width, em, zoom) {
+export function columnsIn(width, em, zoom, wide) {
   const room = width - 2 * MARGIN * em;
   const fit = Math.floor((room + GAP * em) / ((WIDTH + GAP) * em));
-  const count = zoom < 0 ? Math.max(1, fit) : 1;
+  const count = zoom < 0 && !wide ? Math.max(1, fit) : 1;
   return { count, width: (room - (count - 1) * GAP * em) / count };
 }
 

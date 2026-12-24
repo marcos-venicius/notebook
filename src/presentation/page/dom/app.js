@@ -148,7 +148,7 @@ const laterStatus = settled(drawStatus, 150);
 let remembered = "";
 const laterRemember = settled(() => {
   if (active) {
-    const views = { manager: manager.view(), tabs: editor.views() };
+    const views = { wide: editor.page.wide, manager: manager.view(), tabs: editor.views() };
     const size = [window.innerWidth, window.innerHeight];
     const now = JSON.stringify({ views, size });
     if (now !== remembered) {
@@ -164,6 +164,12 @@ for (const type of ["scroll", "keyup", "pointerup", "wheel", "resize"]) {
 function setZoom(zoom) {
   editor.setZoom(zoom);
   drawStatus();
+  laterRemember();
+}
+
+function setWide(wide) {
+  editor.page.setWide(wide);
+  $("wide-toggle").setAttribute("aria-pressed", wide);
   laterRemember();
 }
 
@@ -200,7 +206,8 @@ const replies = {
       }
     }
   },
-  restored({ manager: view, tabs: views }) {
+  restored({ wide, manager: view, tabs: views }) {
+    setWide(wide);
     manager.restore(view);
     for (const { id, view } of views) {
       editor.restore(id, view);
@@ -282,6 +289,7 @@ const actions = {
   zoom_in: () => setZoom(editor.zoom + 1),
   zoom_out: () => setZoom(editor.zoom - 1),
   zoom_reset: () => setZoom(0),
+  wide: () => setWide(!editor.page.wide),
   settings: () => settings.show(),
   help: () => help.show(),
 };
@@ -299,6 +307,10 @@ scroller($("help").querySelector("nav"));
 scroller($("help-pane"), { keys: $("help") });
 
 $("manager-toggle").addEventListener("click", actions.manager);
+$("wide-toggle").addEventListener("click", () => {
+  actions.wide();
+  editor.focus();
+});
 $("help-open").addEventListener("click", actions.help);
 $("settings-open").addEventListener("click", actions.settings);
 

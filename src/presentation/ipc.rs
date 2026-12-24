@@ -129,6 +129,8 @@ pub enum Message {
     },
     /// How everything is on screen, to be brought back next time (FR-56).
     Remember {
+        /// Whether notes take the whole width of the window (FR-60).
+        wide: bool,
         /// The note manager.
         manager: ManagerView,
         /// Each tab.
@@ -180,6 +182,8 @@ pub enum Reply {
     },
     /// Everything goes back to how it was on screen (FR-56).
     Restored {
+        /// Whether notes take the whole width of the window (FR-60).
+        wide: bool,
         /// The note manager.
         manager: ManagerView,
         /// Each tab that came back.
