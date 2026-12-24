@@ -1315,26 +1315,21 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 
 .many .column {
   flex: none;
-  overflow: hidden;
+  overflow: clip;
 }
 
-/* Has a column drawn again, for a frame (dom/columns.js). */
-.many .fresh {
-  will-change: transform;
-}
-
+/* As tall as the note, and moved up to where its column starts. */
 #note.many :where(.column > .cm-editor) {
-  height: var(--tall);
+  height: auto;
 }
 
 #note.many :where(.column > .cm-editor > .cm-scroller) {
-  overflow: hidden;
+  overflow: visible;
 }
 
 #note.many :where(.column > .cm-editor > .cm-scroller > .cm-content) {
   max-width: none;
-  /* Room for the last lines to be scrolled to the top of a column. */
-  padding: 0 0 100vh;
+  padding: 0;
 }
 
 #preview .cm-content {

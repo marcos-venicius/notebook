@@ -245,13 +245,14 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
     edited is a small editor of its own, whose changes go to the note's text, and undo and redo in
     it act on the note. An undo can remove the row being edited: the focus then goes to the note.
   - CodeMirror lays text out in a single column. The columns of FR-37 are one view per column, all
-    given the same state and the same transactions, each scrolled to where the one before it ends.
+    given the same state and the same transactions, each moved up to where the one before it ends.
     A scroll handler, a mouse selection style and the focus following the caret make them act as
     one. This is our code (`page/dom/columns.js`), and the most delicate part of the editor.
     Heights are only estimates until the library measures, so the layout runs again, a frame at a
-    time, until nothing moves. WebKitGTK may go on painting what a column had before it was
-    scrolled, although the page is right: `paintAgain` is there for that. In a paragraph of more
-    than 20,000 characters the library leaves out what is off screen, and a column may be blank.
+    time, until nothing moves. Columns are not scrolled: WebKitGTK may go on painting what one had
+    before, and the layer that has it drawn again makes its text heavier. To see the layers, run
+    with `WEBKIT_SHOW_COMPOSITING_DEBUG_VISUALS=1`. In a paragraph of more than 20,000 characters
+    the library leaves out what is off screen, and a column may be blank.
 - **How the editor is built**: `page/lib/look.js` says how a note looks, `lists.js` and `format.js`
   what each key and click changes, `note.js` reads the syntax tree and `keys.js` ties keys to
   changes. They use the library's state and tree, never its view, so `node --test` covers them.

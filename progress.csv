@@ -23,7 +23,13 @@ M7,feature,Find in the note,FR-11,done,6c6fc23
 M7,feature,Status line and settings,"FR-39, FR-43, FR-45",done,6c6fc23
 M7,feature,"Help: every subject of the app, with search",FR-44,done,6c6fc23
 M7,feature,"Open as it was closed: tabs, scroll, note manager and window size; one window only; --help and --version","FR-45, FR-56, FR-58, FR-59",done,6c6fc23
-M8,packaging,"install.sh, uninstall.sh, .desktop file and icon","NFR-03, NFR-04",done,
-M8,feature,Hand the terminal back at once; --foreground,FR-59,done,
-M8,docs,README,NFR-04,done,
-M9,feature,After the MVP: NORMAL and INSERT modes with the limited Helix motions,"FR-46, FR-47, FR-48, FR-49",to do,
+M7,bug,Text in several columns is drawn heavier while the zoom changes,"FR-37, FR-40",done,
+M7,feature,Zoom goes smoothly from one step to the next,FR-35,to do,
+M7,bug,Words are counted as soon as a note opens,FR-39,doing,
+M8,packaging,"install.sh, uninstall.sh, .desktop file and icon","NFR-03, NFR-04",done,0148075
+M8,feature,Hand the terminal back at once; --foreground,FR-59,done,0148075
+M8,docs,README,NFR-04,done,0148075
+M9,feature,Full width: the text takes the whole window,"FR-37, FR-38, FR-56, FR-60",to do,
+M9,feature,Inline code,"FR-02, FR-03, FR-06, FR-61",to do,
+M9,feature,"Code blocks, colored by language","FR-02, FR-04, FR-13, FR-62",to do,
+M10,feature,After the MVP: NORMAL and INSERT modes with the limited Helix motions,"FR-46, FR-47, FR-48, FR-49",to do,

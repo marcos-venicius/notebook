@@ -1,8 +1,10 @@
 // A note on screen, in one column or, far enough away, in several (FR-35 to
 // FR-37). The library lays text out in a single column, so each one is a view
 // of its own: all have the same state and take the same transactions, and each
-// is scrolled to where the one before it ends. How many fit and where to cut
-// is in ../lib/columns.js.
+// is moved up to where the one before it ends. They are not scrolled: WebKitGTK
+// may then go on showing what a column had before, and having it drawn again
+// takes a layer of its own, where text is heavier (scroller.js). How many fit
+// and where to cut is in ../lib/columns.js.
 
 import { columnsIn, cutOf } from "../lib/columns.js";
 import { scaleOf } from "../lib/zoom.js";
@@ -43,8 +45,6 @@ export class Columns {
     /** What each column shows: from `top` to `bottom` of the whole note, in its view. */
     this.ends = [];
     this.queued = false;
-    /** Whether a column was scrolled since they were last drawn. */
-    this.isStale = false;
     host.addEventListener("scroll", () => this.scrolled(), true);
   }
 
@@ -168,7 +168,9 @@ export class Columns {
     if (count === 1) {
       this.drop(1);
       this.ends = [];
-      Object.assign(this.views[0].dom.parentElement.style, { width: "", height: "" });
+      const { dom } = this.views[0];
+      dom.style.top = "";
+      Object.assign(dom.parentElement.style, { width: "", height: "" });
     }
     // The first line on screen stays there, however the text now breaks.
     this.goal = true;
@@ -260,17 +262,16 @@ export class Columns {
       const box = view.dom.parentElement;
       const top = view.lineBlockAt(start.pos).top + start.down;
       // Rounded up, or the feet of the line before would show.
-      if (Math.abs(view.scrollDOM.scrollTop - Math.ceil(top)) >= 1) {
-        view.scrollDOM.scrollTop = Math.ceil(top);
+      const up = `${-Math.ceil(top)}px`;
+      if (view.dom.style.top !== up) {
+        view.dom.style.top = up;
         moved = true;
-        this.isStale = true;
       }
+      view.scrollDOM.scrollTop = 0;
       const end = this.cut(view, top + this.tall);
       const height = `${Math.max(1, end.y - top)}px`;
       moved ||= box.style.height !== height;
       Object.assign(box.style, { width: `${this.width}px`, height });
-      // Showing the caret of a cell may have scrolled what never scrolls.
-      box.scrollTop = 0;
       this.ends.push({ view, start, top, bottom: end.y });
       if (end.done || at + 1 === this.count) {
         this.ended = end.done;
@@ -290,29 +291,6 @@ export class Columns {
       this.later();
     } else {
       this.tries = 0;
-      this.paintAgain();
-    }
-  }
-
-  /**
-   * WebKitGTK may go on showing what a column had before it was scrolled.
-   * A layer of its own has it drawn again; it lasts a frame, since text in one
-   * is drawn heavier (scroller.js).
-   */
-  paintAgain() {
-    if (this.isStale) {
-      this.isStale = false;
-      const boxes = this.views.map((view) => view.dom.parentElement.classList);
-      for (const box of boxes) {
-        box.add("fresh");
-      }
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          for (const box of boxes) {
-            box.remove("fresh");
-          }
-        }),
-      );
     }
   }
 

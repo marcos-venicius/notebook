@@ -187,7 +187,7 @@ const matches = EditorView.decorations.compute([finding, "selection"], (state) =
 /** Moves the page and the caret half a screen, together (FR-57). */
 function halfScreen(forward) {
   return (view) => {
-    const distance = (forward ? 1 : -1) * (view.scrollDOM.clientHeight / 2);
+    const distance = (forward ? 1 : -1) * (view.dom.parentElement.clientHeight / 2);
     const { main } = view.state.selection;
     const cell = document.activeElement.closest(".open");
     // A caret out of sight has no place on screen: the page counts instead.
