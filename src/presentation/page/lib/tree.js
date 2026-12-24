@@ -18,6 +18,14 @@ export function parentOf(path) {
   return path.slice(0, Math.max(0, path.lastIndexOf("/")));
 }
 
+/** The folder something new goes in with `row` selected, or with nothing (FR-71). */
+export function homeFor(row) {
+  if (!row) {
+    return "";
+  }
+  return row.folder ? row.path : parentOf(row.path);
+}
+
 /** Whether `path` is `folder` or inside it. */
 export function isWithin(path, folder) {
   return folder === "" || path === folder || path.startsWith(`${folder}/`);

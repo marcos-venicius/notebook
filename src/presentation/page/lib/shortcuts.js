@@ -53,6 +53,7 @@ export function keysOf(shortcuts, id) {
 export function editorKeys(shortcuts, id) {
   return keysOf(shortcuts, id).map((combo) => {
     const parts = combo.replace("Ctrl", "Mod").split("+");
-    return [...parts.slice(0, -1), parts.at(-1).toLowerCase()].join("-");
+    const key = parts.at(-1);
+    return [...parts.slice(0, -1), key.length === 1 ? key.toLowerCase() : key].join("-");
   });
 }

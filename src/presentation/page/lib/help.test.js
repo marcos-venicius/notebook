@@ -12,7 +12,7 @@ Writing:
   Heading: [# ]
   List: [- ]
   Numbered list: [1. ]
-  Task: [[ ] ]
+  Task: [[ ] ] [Ctrl+Enter]
   Quote: [> ]
   Divider: [---]
   Bold: [**text**] [Ctrl+B]
@@ -40,15 +40,16 @@ Blocks and tables:
   First row of a table:
 Notes and folders:
   Open or close the note manager: [Ctrl+Shift+E]
+  Go to the manager, or back to the note: [Alt+E]
   New note: [Ctrl+N] [Ctrl+T]
   Open a note by its name: [Ctrl+Space]
   Go down or up in the manager: [j] [k]
   Open the note or the folder: [Enter]
   Search in the manager: [/]
-  Rename: [F2]
-  Delete: [Delete]
+  Rename: [r] [F2]
+  Delete: [D] [Delete]
   Move: [drag]
-  Create inside a folder: [right click]
+  New note or new folder: [a] [d] [right click]
   When the name is taken:
   Folder changed by another program:
 Tabs:
@@ -90,6 +91,7 @@ Helix keys:
   Select the line: [x]
   Select inside a pair: [mi(] [mi"]
   Delete the selection: [d]
+  Check or uncheck the task: [Enter]
   Copy the selection: [y]
   Paste after the selection: [p]
   Undo or redo: [u] [U]

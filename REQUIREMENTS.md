@@ -7,7 +7,7 @@ no switch between an editor and a preview. Linux only for now.
 The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
 family as `mark` and `csview`.
 
-What is still to be decided is in section 14.
+What is still to be decided is in section 15.
 
 ---
 
@@ -85,6 +85,8 @@ What is still to be decided is in section 14.
     away whole. `Backspace` right after the opening ` ``` ` turns the code back into text.
   - Code indented by four spaces, with no fences, shows in the same box, with no colors.
 - **FR-07** Clicking a task's checkbox checks or unchecks it. A checked task shows dimmed.
+- **FR-69** `Ctrl+Enter` checks or unchecks the task the caret is in, in any mode. In NORMAL (FR-46),
+  `Enter` does it too. While writing, `Enter` still starts the next item (FR-09).
 - **FR-08** `Ctrl+click` on a link opens it: a web address in the browser, another note in a
   tab. A plain click places the caret. Only `http`, `https` and `mailto` addresses leave
   Notebook. Of the rest, only a path to a `.md` file inside the notes folder opens, read from the
@@ -174,6 +176,7 @@ What is still to be decided is in section 14.
   so the system's file explorer is never needed.
   - Hidden files and folders, and files that are not `.md`, do not show. A link to a folder shows as
     a folder, unless it leads back to one it is in.
+- **FR-68** In the note manager, a note has a file icon before its name. Folders keep their arrow.
 - **FR-23** Folders come first, then notes, each by name; there is no manual order. A click on a
   note opens it, a click on a folder opens or closes it. A right click opens a menu, and its
   actions also work from the keyboard on the selected entry:
@@ -190,6 +193,14 @@ What is still to be decided is in section 14.
   name is being typed, `j` and `k` are letters like any other. `Ctrl+Shift+E` opens the manager
   with the focus in it, on the note on screen. `Shift+F10` or the menu key opens the menu of the
   selected entry, and `Esc` goes back to the note.
+- **FR-71** While the manager has the focus, `a` makes a new note, `d` a new folder, `r` renames the
+  selected entry and `D` deletes it, with the confirmation of FR-24. What is new goes in the selected
+  folder, in the folder of the selected note, or at the root when nothing is selected. `F2` and
+  `Delete` go on working, and these letters are plain letters in the search field and in a name being
+  typed. They do not depend on the modes of Helix.
+- **FR-72** `Alt+E` takes the focus to the manager, on the note on screen, opening the panel if it is
+  closed. It never closes it: pressed there, it goes back to the note, as `Esc` does. `Ctrl+Shift+E`
+  goes on opening and closing the panel.
 - **FR-54** **Search in the manager.** A field at the top of the panel finds notes and folders by
   name, ignoring case and accents, as it is typed:
   - the tree keeps only what matches, with the folders that lead to it open and dimmed, and the
@@ -242,6 +253,8 @@ They work as in `csview`:
   tab, as it was left, and opens no other. This holds wherever it is opened from: the manager,
   "Open a note" or a link in another note. A symbolic link and the file it leads to are the same
   note. A note opened from a tab that holds a new, empty note takes that tab's place.
+- **FR-73** Every tab shows its borders, so that its name and its × are seen to belong together. The
+  current one still stands out, joined to the note under it.
 - **FR-29** Each tab keeps its own state: undo history, caret, scroll position and zoom.
 
 ## 8. Saving
@@ -360,12 +373,14 @@ They work as in `csview`:
 | `Ctrl+N`                              | New note                         |
 | `Ctrl+Space`                          | Open a note                      |
 | `Ctrl+Shift+E`                        | Note manager                     |
+| `Alt+E`                               | Go to the manager, or back       |
 | `Ctrl+S`                              | Save                             |
 | `Ctrl+T` / `Ctrl+W`                   | New tab / close tab              |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab              |
 | `Ctrl+B` / `Ctrl+I` / `Alt+U`         | Bold / italic / underline        |
 | `Ctrl+E`                              | Inline code                      |
 | `Ctrl+K`                              | Link                             |
+| `Ctrl+Enter`                          | Check or uncheck the task        |
 | `/`                                   | Insert a block                   |
 | `Tab` / `Shift+Tab`                   | In a table: next / previous cell |
 | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo                      |
@@ -379,6 +394,8 @@ They work as in `csview`:
 | `F1`                                  | Help                             |
 | `j` / `k` or `↓` / `↑`                | In the manager: down / up        |
 | `Enter`                               | In the manager: open             |
+| `a` / `d`                             | In the manager: new note, folder |
+| `r` / `D`                             | In the manager: rename / delete  |
 | `↓` / `↑` and `Enter`                 | In "Open a note": choose / open  |
 
 Arrows, `Home`, `End`, `PgUp`, `PgDn`, and the same with `Ctrl` and `Shift`, move and select
@@ -449,8 +466,8 @@ and every shortcut of section 10 work the same in both.
   - In a table, `h` `j` `k` `l` `w` `b` go on to the next cell and out of the table, as the arrows do, and
     `o` adds a row under the open one.
 - **FR-48** A letter with no meaning in NORMAL does nothing: it is never typed into the note.
-  Neither do `Enter`, `Backspace`, `Delete` and `Tab`. Formatting with nothing selected, and a new
-  link, go to INSERT, where what goes between the marks is written.
+  Neither do `Backspace`, `Delete` and `Tab`, nor `Enter` but in a task (FR-69). Formatting with
+  nothing selected, and a new link, go to INSERT, where what goes between the marks is written.
   `/` opens the menu of blocks (FR-13) only in INSERT.
 - **FR-49** In NORMAL the Markdown marks stay hidden, so the text does not shift as the caret
   moves over it. In INSERT they show as in FR-04.
@@ -485,6 +502,25 @@ and every shortcut of section 10 work the same in both.
 - Sync, accounts and collaboration
 - Images and formulas as formatted content (FR-12 keeps them intact)
 
-## 14. Open items
+## 14. Agreed, not built yet
+
+Each moves to the section it belongs to when it is built.
+
+- **FR-70** **Private notes.** A note can be locked, so that it is not shown by accident. This is no
+  encryption and protects no data: the file is not changed, and any other program reads it.
+  - "Lock" and "Unlock" are in the menu of a note in the manager (FR-23) and in a menu that a right
+    click on a tab opens. `Alt+L` does the same to the open note.
+  - A locked note has a lock beside its name in its tab and, in place of the file icon, in the
+    manager.
+  - In "Open a note", a locked note has a lock and a text saying that it is private instead of the
+    preview, even when it is open and showing in a tab.
+  - Its tab opens with that text and a field: typing `unlock`, the same in both languages, and
+    `Enter` shows the note. It stays shown, through changes of tab, until the tab or Notebook is
+    closed, and keeps its lock. Until then the word count is hidden too.
+  - Which notes are locked is kept with what Notebook remembers between runs (FR-56). The lock
+    follows a note renamed or moved in Notebook, alone or with its folder, and is lost when another
+    program does it.
+
+## 15. Open items
 
 None.

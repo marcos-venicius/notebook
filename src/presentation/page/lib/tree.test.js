@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   contentsOf,
   firstOf,
+  homeFor,
   isWithin,
   leadingTo,
   markOf,
@@ -188,4 +189,11 @@ test("what goes with a folder", () => {
   const list = entries("a/", "a/b.md", "a/c/+", "a/c/d.md", "ab.md", "e/");
   assert.deepEqual(contentsOf(list, "a"), { notes: 2, others: true });
   assert.deepEqual(contentsOf(list, "e"), { notes: 0, others: false });
+});
+
+test("something new goes in the selected folder, or beside the selected note", () => {
+  assert.equal(homeFor({ path: "a/b", folder: true }), "a/b");
+  assert.equal(homeFor({ path: "a/b.md", folder: false }), "a");
+  assert.equal(homeFor({ path: "b.md", folder: false }), "");
+  assert.equal(homeFor(null), "");
 });

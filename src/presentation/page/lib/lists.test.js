@@ -231,12 +231,16 @@ test("numbers stay as they are while lines do not change", () => {
   assert.equal(shown(moved), "1. z\n2. a|\n3. b");
 });
 
-test("a click checks and unchecks a task", () => {
+test("a task is checked and unchecked", () => {
   check(toggleTask0, [
     ["- [ ] a|", "- [x] a|"],
     ["- [x] a|", "- [ ] a|"],
     ["- [X] a|", "- [ ] a|"],
     ["- a\n  1. [ ] b|", "- a\n  1. [x] b|"],
+    ["- [ ] a\n  more|", "- [x] a\n  more|"],
+    ["- [ ] a|\n- [ ] b", "- [x] a|\n- [ ] b"],
+    ["- [ ] a\n- [ ] b|", "- [ ] a\n- [x] b|"],
+    ["- [ ] a\n  - b|", null],
     ["- a|", null],
     ["text|", null],
   ]);

@@ -7,6 +7,7 @@ import { deleteQuestion, takenQuestion } from "../lib/questions.js";
 import {
   contentsOf,
   firstOf,
+  homeFor,
   isWithin,
   leadingTo,
   markOf,
@@ -35,8 +36,10 @@ const SETTLE = 220;
 const EDGE = 28;
 const SCROLL = 7;
 
-const CHEVRON =
-  '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>';
+/** What a row starts with: a folder, its arrow, and a note, its icon (FR-68). */
+const SIGNS =
+  '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>' +
+  '<svg class="file" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5" /></svg>';
 
 export class Manager {
   /**
@@ -84,8 +87,24 @@ export class Manager {
       this.parts.leave();
       return;
     }
+    this.enterTree();
+  }
+
+  /** The focus, on the note on screen. */
+  enterTree() {
     this.select(this.active ?? this.selected ?? firstOf(this.rows));
     this.tree.focus();
+  }
+
+  /** Takes the focus to the manager, or back to the note from there (FR-72). */
+  focus() {
+    if (!this.isOpen) {
+      this.toggle();
+    } else if ($("manager").contains(document.activeElement)) {
+      this.parts.leave();
+    } else {
+      this.enterTree();
+    }
   }
 
   /** How it is, to be brought back another day (FR-56). */
@@ -228,7 +247,7 @@ export class Manager {
       node = document.createElement("div");
       node.role = "treeitem";
       node.id = `row-${this.made}`;
-      node.innerHTML = `${CHEVRON}<span class="name"></span><span class="unsaved" role="img"></span>`;
+      node.innerHTML = `${SIGNS}<span class="name"></span><span class="unsaved" role="img"></span>`;
       node.style.top = `${top}px`;
       this.nodes.set(row.path, node);
       $("rows").append(node);
@@ -479,7 +498,7 @@ export class Manager {
 
   run(action, path) {
     const row = path === null ? null : this.row(path);
-    const parent = row?.folder ? path : "";
+    const parent = homeFor(row);
     const actions = {
       new_note: () => this.startNew(parent, false),
       new_folder: () => this.startNew(parent, true),
@@ -524,6 +543,10 @@ export class Manager {
     };
     keys.j = keys.ArrowDown;
     keys.k = keys.ArrowUp;
+    keys.a = () => this.run("new_note", selected);
+    keys.d = () => this.run("new_folder", selected);
+    keys.r = keys.F2;
+    keys.D = keys.Delete;
     const key = event.shiftKey && event.key === "F10" ? "ContextMenu" : event.key;
     if (Object.hasOwn(keys, key)) {
       event.preventDefault();

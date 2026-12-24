@@ -46,3 +46,8 @@ this file is the record of how it got there.
   `uninstall.sh` removes them, leaving your notes and settings alone.
 - Notebook has a website, in English and Portuguese, at
   <https://marcos-venicius.github.io/notebook/>.
+- `Ctrl+Enter` checks or unchecks the task the caret is in; with the keys of Helix, so does `Enter`
+  in NORMAL.
+- In the note manager, notes have an icon, and `a`, `d`, `r` and `D` make a note, make a folder,
+  rename and delete. `Alt+E` goes to the manager and back to the note, without closing it.
+- Every tab shows its borders, not only the current one.

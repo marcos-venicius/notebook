@@ -298,6 +298,7 @@ window.notebook = (reply) => replies[reply.type](reply);
 const actions = {
   open: () => opener.show(),
   manager: () => manager.toggle(),
+  manager_focus: () => manager.focus(),
   new() {
     send({ type: "new_tab" });
     editor.focus();

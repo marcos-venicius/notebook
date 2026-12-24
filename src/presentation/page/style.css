@@ -277,7 +277,7 @@ button:focus-visible {
   height: 32px;
   margin-bottom: -1px;
   padding: 0 6px 0 14px;
-  border: 1px solid transparent;
+  border: 1px solid var(--edge);
   border-radius: 8px 8px 0 0;
   color: var(--soft);
 }
@@ -287,7 +287,6 @@ button:focus-visible {
 }
 
 .tab[aria-selected="true"] {
-  border-color: var(--edge);
   border-bottom-color: var(--bg);
   background: var(--bg);
   color: var(--fg);
@@ -549,12 +548,28 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   flex: none;
   width: 12px;
   height: 12px;
-  visibility: hidden;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* As wide as the arrow, with its margins, so that all names line up (FR-68). */
+.file {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 -1px;
+  fill: none;
+  stroke: var(--dim);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+
+.row.folder .file,
+.row:not(.folder) .chevron {
+  display: none;
 }
 
 /* Nothing slides when the system asks for less motion (FR-50). */
@@ -575,10 +590,6 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
       height 0.15s,
       opacity 0.12s;
   }
-}
-
-.row.folder .chevron {
-  visibility: visible;
 }
 
 .row.open .chevron {

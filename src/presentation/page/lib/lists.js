@@ -74,9 +74,9 @@ function itemAround(state, pos) {
   return nodesIn(state, "ListItem", line.from, line.to).at(-1) ?? null;
 }
 
-/** Checks or unchecks the task on the line of `pos` (FR-07). */
+/** Checks or unchecks the task the line of `pos` is in (FR-07, FR-69). */
 export function toggleTask(state, pos) {
-  const item = itemAt(state, pos);
+  const item = itemAround(state, pos);
   const box = item && partsOf(state, item).box;
   if (!box) {
     return null;

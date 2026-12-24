@@ -12,15 +12,15 @@ export function menuOf(t, entry) {
   if (!entry) {
     return [
       [
-        { label: t("manager.new_note"), action: "new_note", keys: "" },
-        { label: t("manager.new_folder"), action: "new_folder", keys: "" },
+        { label: t("manager.new_note"), action: "new_note", keys: "a" },
+        { label: t("manager.new_folder"), action: "new_folder", keys: "d" },
       ],
     ];
   }
   const first = entry.folder
     ? [
-        { label: t("manager.new_note_here"), action: "new_note", keys: "" },
-        { label: t("manager.new_folder_here"), action: "new_folder", keys: "" },
+        { label: t("manager.new_note_here"), action: "new_note", keys: "a" },
+        { label: t("manager.new_folder_here"), action: "new_folder", keys: "d" },
       ]
     : [{ label: t("manager.open"), action: "open", keys: "Enter" }];
   const rename = { label: t("manager.rename"), action: "rename", keys: "F2" };

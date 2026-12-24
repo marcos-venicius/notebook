@@ -17,7 +17,7 @@ test("on a note", () => {
 
 test("on a folder", () => {
   assert.deepEqual(offered({ folder: true }), [
-    ["manager.new_note_here new_note ", "manager.new_folder_here new_folder "],
+    ["manager.new_note_here new_note a", "manager.new_folder_here new_folder d"],
     ["manager.rename rename F2"],
     ["manager.delete delete Delete"],
   ]);
@@ -25,7 +25,7 @@ test("on a folder", () => {
 
 test("on the empty area", () => {
   assert.deepEqual(offered(null), [
-    ["manager.new_note new_note ", "manager.new_folder new_folder "],
+    ["manager.new_note new_note a", "manager.new_folder new_folder d"],
   ]);
 });
 

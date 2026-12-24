@@ -26,7 +26,7 @@ import {
   RectangleMarker,
 } from "../vendor/codemirror.js";
 
-/** Those that would change the note, and do nothing in NORMAL. */
+/** Those that would change the text, and do not in NORMAL. */
 const IDLE = ["Enter", "Backspace", "Delete", "Tab"];
 const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
@@ -151,7 +151,7 @@ export class Helix {
    * What gives a view the modes.
    * @param {Record<string, (view: EditorView) => void>} own what the actions do
    *   that depend on the view being a note or a cell; `beyond` is told which way
-   *   there is no more text, when going to that side
+   *   there is no more text, when going to that side, and `enter` is for that key
    * @param {() => boolean} starts whether the view starts in NORMAL
    */
   extensions(own, starts = () => this.normal) {
@@ -195,6 +195,9 @@ export class Helix {
     const isPlain = !event.ctrlKey && !event.altKey && !event.metaKey;
     if (IDLE.includes(key)) {
       this.pending = "";
+      if (key === "Enter" && !event.repeat) {
+        own.enter?.(view);
+      }
       return true;
     }
     if (isPlain && !event.shiftKey && ARROWS[key]) {

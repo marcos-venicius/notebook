@@ -13,7 +13,7 @@ import {
   selectedText,
 } from "../lib/find.js";
 import { linkAt, typed } from "../lib/format.js";
-import { lineOfCaret } from "../lib/helix.js";
+import { caretOf, lineOfCaret } from "../lib/helix.js";
 import { FORMATS, KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
@@ -262,7 +262,17 @@ const keys = [
 const ALL_KEYS = [...keys, ...standardKeymap];
 
 /** What the keys of Helix do in a note, and not in a cell. */
+/** Checks or unchecks the task the caret is in (FR-69); any other line stays as it is. */
+function changeTask(view) {
+  const change = toggleTask(view.state, caretOf(view.state));
+  if (change) {
+    view.dispatch(change);
+  }
+  return true;
+}
+
 const inNote = (helix) => ({
+  enter: changeTask,
   up(view) {
     collapse(view);
     runKey(ALL_KEYS, "ArrowUp", view);
@@ -384,7 +394,9 @@ export class Editor {
       EditorView.contentAttributes.of(() => ({ "aria-label": t("note.label") })),
       renumbering,
       caretBounds,
-      Prec.high(keymap.of([...keysFor({ ...formats, undo, redo, ...moves }), ...keys])),
+      Prec.high(
+        keymap.of([...keysFor({ ...formats, task: changeTask, undo, redo, ...moves }), ...keys]),
+      ),
       keymap.of(standardKeymap),
       EditorView.inputHandler.of((view, from, to, inserted) => {
         const change = typed(view.state, from, to, inserted);

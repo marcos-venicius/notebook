@@ -67,10 +67,11 @@ has a search. The shortcuts used most:
 | ------------------------------ | ---------------------------- |
 | `Ctrl+N` / `Ctrl+W`            | New note / close the tab     |
 | `Ctrl+Space`                   | Open a note                  |
-| `Ctrl+Shift+E`                 | Note manager                 |
+| `Ctrl+Shift+E` / `Alt+E`       | Note manager / go to it      |
 | `Ctrl+S`                       | Save                         |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`  | Next / previous tab          |
 | `/`                            | Insert a block               |
+| `Ctrl+Enter`                   | Check or uncheck a task      |
 | `Ctrl+B` / `Ctrl+I` / `Alt+U`  | Bold / italic / underline    |
 | `Ctrl+E` / `Ctrl+K`            | Inline code / link           |
 | `Ctrl+F`                       | Find in the note             |

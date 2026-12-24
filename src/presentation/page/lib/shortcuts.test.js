@@ -26,6 +26,7 @@ test("each key press has its action", () => {
     ["Ctrl Shift", "Tab", "previous"],
     ["Ctrl", " ", "open"],
     ["Ctrl Shift", "E", "manager"],
+    ["Alt", "e", "manager_focus"],
     ["Ctrl", "f", "find"],
     ["Ctrl", ",", "settings"],
     ["", "F1", "help"],
@@ -82,4 +83,5 @@ test("the keys of an action", () => {
   assert.deepEqual(keysOf(shortcuts, "redo"), ["Ctrl+Shift+Z", "Ctrl+Y"]);
   assert.deepEqual(editorKeys(shortcuts, "redo"), ["Mod-Shift-z", "Mod-y"]);
   assert.deepEqual(editorKeys(shortcuts, "underline"), ["Alt-u"]);
+  assert.deepEqual(editorKeys(shortcuts, "task"), ["Mod-Enter"]);
 });
