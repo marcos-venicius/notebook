@@ -163,10 +163,10 @@
                 <div class="w-row folder" data-i18n="showcase.home">Home</div>
                 <div class="w-row folder" data-i18n="showcase.recipes">Recipes</div>
                 <div class="w-row folder" data-i18n="showcase.studies">Studies</div>
-                <div class="w-row" data-i18n="showcase.ideas">Ideas</div>
-                <div class="w-row current" data-i18n="showcase.garden">Kitchen garden</div>
-                <div class="w-row" data-i18n="showcase.reading">Reading list</div>
-                <div class="w-row" data-i18n="showcase.travel">Travel</div>
+                <div class="w-row"><svg class="w-file" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5" /></svg><span data-i18n="showcase.ideas">Ideas</span></div>
+                <div class="w-row current"><svg class="w-file" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5" /></svg><span data-i18n="showcase.garden">Kitchen garden</span></div>
+                <div class="w-row"><svg class="w-file" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5" /></svg><span data-i18n="showcase.reading">Reading list</span></div>
+                <div class="w-row"><svg class="w-file w-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg><span data-i18n="showcase.travel">Travel</span></div>
                 </div>
                 <div class="w-note" id="demo">
                   <div class="w-line w-title" data-lead="# "><span data-i18n="showcase.garden">Kitchen garden</span></div>
@@ -243,7 +243,7 @@
             </article>
             <article class="card reveal">
               <h3 data-i18n="features.manager.title">Your folders, at hand</h3>
-              <p data-i18n="features.manager.text">Create, rename, drag and delete notes and folders without leaving the app. What you delete goes to the trash.</p>
+              <p data-i18n="features.manager.text">Create, rename, drag and delete notes and folders without leaving the app, by mouse or with a, d, r and D. What you delete goes to the trash.</p>
             </article>
             <article class="card reveal">
               <h3 data-i18n="features.open.title">Open by name</h3>
@@ -252,6 +252,10 @@
             <article class="card reveal">
               <h3 data-i18n="features.zoom.title">Zoom with no limit</h3>
               <p data-i18n="features.zoom.text">The text follows the window and, from far away, flows into columns side by side, so that you see the whole note at once.</p>
+            </article>
+            <article class="card reveal">
+              <h3 data-i18n="features.private.title">Private notes</h3>
+              <p data-i18n="features.private.text">Lock a note and it stays out of sight, in its tab and in the preview, until you type unlock. Made for shared screens: it hides, it does not encrypt.</p>
             </article>
             <article class="card reveal">
               <h3 data-i18n="features.helix.title">Helix keys, if you want</h3>
@@ -293,13 +297,15 @@
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+N</kbd><kbd data-keys>Ctrl+W</kbd></span><span data-i18n="shortcuts.new">New note and close it</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Space</kbd></span><span data-i18n="shortcuts.open">Open a note</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Shift+E</kbd></span><span data-i18n="shortcuts.manager">Note manager</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Alt+E</kbd></span><span data-i18n="shortcuts.focus">Go to the manager and back</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+S</kbd></span><span data-i18n="shortcuts.save">Save</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+B</kbd><kbd data-keys>Ctrl+I</kbd></span><span data-i18n="shortcuts.bold">Bold and italic</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+E</kbd><kbd data-keys>Ctrl+K</kbd></span><span data-i18n="shortcuts.code">Inline code and link</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Enter</kbd></span><span data-i18n="shortcuts.task">Check a task</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+F</kbd></span><span data-i18n="shortcuts.find">Find in the note</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl+Z</kbd><kbd data-keys>Ctrl+Y</kbd></span><span data-i18n="shortcuts.undo">Undo and redo</span></div>
             <div class="key-row"><span class="combo"><kbd data-keys>Ctrl++</kbd><kbd data-keys>Ctrl+-</kbd></span><span data-i18n="shortcuts.zoom">Zoom in and out</span></div>
-            <div class="key-row"><span class="combo"><kbd data-keys>Alt+W</kbd></span><span data-i18n="shortcuts.wide">Full width</span></div>
+            <div class="key-row"><span class="combo"><kbd data-keys>Alt+L</kbd></span><span data-i18n="shortcuts.lock">Lock a note</span></div>
           </div>
         </div>
       </section>

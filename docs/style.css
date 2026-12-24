@@ -513,13 +513,12 @@ h1 em {
   height: 32px;
   margin-bottom: -1px;
   padding: 0 6px 0 14px;
-  border: 1px solid transparent;
+  border: 1px solid var(--edge);
   border-radius: 8px 8px 0 0;
   color: var(--soft);
 }
 
 .w-tab.current {
-  border-color: var(--edge);
   border-bottom-color: var(--bg);
   background: var(--bg);
   color: var(--fg);
@@ -590,11 +589,26 @@ h1 em {
 }
 
 .w-row {
-  padding: 6px 12px 6px 28px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px 6px 7px;
   border-radius: 6px;
 }
 
+.w-file {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  stroke: var(--dim);
+}
+
+.w-lock {
+  stroke: var(--accent);
+}
+
 .w-row.folder {
+  padding-left: 28px;
   position: relative;
   font-weight: 500;
 }
@@ -897,7 +911,7 @@ section h2 {
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 16px;
   margin-top: 36px;
 }
