@@ -76,6 +76,24 @@ Zoom and width:
   Back to 100%: [Ctrl+0]
   See the whole note:
   Full width: [Alt+W]
+Helix keys:
+  Go back to NORMAL: [Esc]
+  Write before or after the caret: [i] [a]
+  Write in a new line below: [o]
+  Go left, down, up or right: [h] [j] [k] [l]
+  Go to the next word or to the one before: [w] [b]
+  Go to the start or to the last line of the note: [gg] [ge]
+  Go to the start, the end or the first text of the line: [gh] [gl] [gs]
+  Next or previous tab: [gn] [gp]
+  Select while moving: [v]
+  Select the word: [miw] [maw]
+  Select the line: [x]
+  Select inside a pair: [mi(] [mi"]
+  Delete the selection: [d]
+  Copy the selection: [y]
+  Paste after the selection: [p]
+  Undo or redo: [u] [U]
+  Find in the note: [/]
 Settings and files:
   Settings: [Ctrl+,]
   This help: [F1]
@@ -112,7 +130,7 @@ test("every shortcut is in the help", () => {
 
 test("each way has its look", () => {
   const { subjects } = english();
-  assert.equal(subjects.length, 8);
+  assert.equal(subjects.length, 9);
   const [writing, blocks, , , saving] = subjects;
   assert.deepEqual([writing.id, writing.name], ["writing", "Writing"]);
   assert.match(writing.intro, /always shown formatted/);

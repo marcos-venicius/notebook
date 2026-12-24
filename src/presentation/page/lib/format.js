@@ -101,6 +101,23 @@ const within = (state, from, to) =>
     (stretch) => stretch.from >= from && stretch.to <= to,
   );
 
+/**
+ * `from` to `to`, with the marks of every format all of whose text is in it:
+ * with the text gone, they would be left as text themselves.
+ */
+export function withMarks(state, { from, to }) {
+  const emptied = Object.keys(NODES)
+    .concat("underline")
+    .flatMap((kind) => stretches(state, kind, from, to))
+    .filter((s) => s.innerFrom >= from && s.innerTo <= to && (s.from < from || s.to > to));
+  return emptied.length === 0
+    ? { from, to }
+    : withMarks(state, {
+        from: Math.min(from, ...emptied.map((s) => s.from)),
+        to: Math.max(to, ...emptied.map((s) => s.to)),
+      });
+}
+
 /** The marks for `text`: code has more backticks around it than in it, and a space beside them. */
 function marksFor(kind, text) {
   if (kind !== "code") {

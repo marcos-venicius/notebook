@@ -114,6 +114,28 @@ export const SUBJECTS = [
     ],
   },
   {
+    id: "helix",
+    entries: [
+      { id: "back", detail: true, ways: [{ key: "Esc" }] },
+      { id: "write", detail: true, ways: [{ key: "i" }, { key: "a" }] },
+      { id: "open", detail: true, ways: [{ key: "o" }] },
+      { id: "move", detail: false, ways: [{ key: "h" }, { key: "j" }, { key: "k" }, { key: "l" }] },
+      { id: "words", detail: true, ways: [{ key: "w" }, { key: "b" }] },
+      { id: "note", detail: false, ways: [{ key: "gg" }, { key: "ge" }] },
+      { id: "line", detail: false, ways: [{ key: "gh" }, { key: "gl" }, { key: "gs" }] },
+      { id: "tab", detail: false, ways: [{ key: "gn" }, { key: "gp" }] },
+      { id: "select", detail: true, ways: [{ key: "v" }] },
+      { id: "word", detail: true, ways: [{ key: "miw" }, { key: "maw" }] },
+      { id: "lines", detail: true, ways: [{ key: "x" }] },
+      { id: "pair", detail: true, ways: [{ key: "mi(" }, { key: 'mi"' }] },
+      { id: "erase", detail: true, ways: [{ key: "d" }] },
+      { id: "copy", detail: true, ways: [{ key: "y" }] },
+      { id: "paste", detail: true, ways: [{ key: "p" }] },
+      { id: "undo", detail: false, ways: [{ key: "u" }, { key: "U" }] },
+      { id: "find", detail: false, ways: [{ key: "/" }] },
+    ],
+  },
+  {
     id: "settings",
     entries: [
       { id: "settings", detail: true, ways: [{ action: "settings" }] },

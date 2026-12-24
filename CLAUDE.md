@@ -257,8 +257,8 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   what each key and click changes, `code.js` the keys inside a block of code, `languages.js` the
   languages it is colored in and what each part looks like, `note.js` reads the syntax tree and `keys.js` ties keys to
   changes. They use the library's state and tree, never its view, so `node --test` covers them.
-  `page/dom/editor.js` uses the view, with `table.js` and `blocks.js` beside it, and no other module
-  does. The library itself is
+  `page/dom/editor.js` uses the view, with `table.js`, `blocks.js` and `helix.js` beside it, and no other
+  module does. The library itself is
   `page/vendor/codemirror.js`; its README has the commands that make it. The library puts its
   styles in a `<style>` element, which the page's policy lets in by a nonce: a test page with a
   looser policy hides what the real window blocks, so check the real binary too.
@@ -274,6 +274,12 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   disk; Rust decides everything else.
 - **Shortcuts** are in one list, `page/shortcuts.json`, which feeds the page, the tooltips, the help
   and `--help`. Those with `note` work in the editor, which ties them to keys by their id.
+- **How the modes of Helix work**: the mode is one for the app, in `page/dom/helix.js`, which takes the
+  keys and puts it in the state of each view (`page/lib/mode.js`), since how a note looks depends on
+  it. `page/lib/helix.js` has what each key does. In NORMAL the caret is an empty selection drawn
+  over the character after it, and a transaction filter keeps it off what is hidden.
+  SELECT is NORMAL with a flag, whose motions go through `extendTo`. An accent
+  comes from WebKitGTK as a composition, with a preview first: only its end counts as a key.
 - **How the help is built**: `page/lib/help.js` says what each subject has and searches it; its
   texts are in the translation files, and a test fails for one missing or left over.
 - **Nothing on the page is scrolled by WebKitGTK.** What the user can scroll gets a layer of its own,

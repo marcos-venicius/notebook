@@ -105,7 +105,7 @@
     </div>
     </div>
     </div>
-    <footer id="status"><span id="status-name"></span><span id="status-count"></span></footer>
+    <footer id="status"><span id="status-mode" hidden></span><span id="status-name"></span><span id="status-count"></span></footer>
     <form id="welcome" hidden>
       <!-- biome-ignore lint/a11y/useHeadingContent: app.js fills it from the translation files -->
       <h1 data-i18n="welcome.title"></h1>
@@ -179,6 +179,15 @@
             <label><input type="radio" name="theme" value="sereno-dark" /><span data-i18n="settings.dark"></span></label>
             <!-- biome-ignore lint/a11y/noLabelWithoutControl: its text comes from the translation files -->
             <label><input type="radio" name="theme" value="system" /><span data-i18n="settings.system"></span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend data-i18n="settings.helix"></legend>
+          <div class="choices">
+            <!-- biome-ignore lint/a11y/noLabelWithoutControl: its text comes from the translation files -->
+            <label><input type="radio" name="helix" value="off" /><span data-i18n="settings.off"></span></label>
+            <!-- biome-ignore lint/a11y/noLabelWithoutControl: its text comes from the translation files -->
+            <label><input type="radio" name="helix" value="on" /><span data-i18n="settings.on"></span></label>
           </div>
         </fieldset>
         <form id="settings-form">

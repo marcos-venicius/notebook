@@ -26,6 +26,8 @@ nothing is ever sent to or fetched from the network.
 - **Zoom with no limit.** The text follows the width of the window and, from far away, flows into
   columns side by side, so that a whole note can be seen at once. A button gives the text the whole
   width of the window.
+- **Helix keys**, off until you turn them on in the settings: NORMAL, INSERT and SELECT modes, with a short
+  list of motions.
 - **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
 - **Nothing in a file is lost.** Markdown that Notebook does not format, such as images, shows as
   text and is written back as it was. A note changed by another program offers to reload.

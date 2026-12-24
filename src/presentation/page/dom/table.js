@@ -5,8 +5,10 @@
 
 import { currentMatch, finding } from "../lib/find.js";
 import { linkAt } from "../lib/format.js";
+import { CHANGES } from "../lib/helix.js";
 import { piecesOf } from "../lib/look.js";
 import { alignMenuOf, tableMenuOf } from "../lib/menu.js";
+import { isNormal } from "../lib/mode.js";
 import { cellLanguage } from "../lib/note.js";
 import { replacement } from "../lib/replace.js";
 import {
@@ -32,9 +34,13 @@ import {
   EditorView,
   keymap,
   Prec,
+  redo,
+  standardKeymap,
+  undo,
   ViewPlugin,
   WidgetType,
 } from "../vendor/codemirror.js";
+import { collapse, runKey } from "./helix.js";
 
 /** About how tall a row is, in pixels, before it is drawn. */
 const ROW = 46;
@@ -287,6 +293,9 @@ class DrawnTable {
     if (this.writing) {
       return;
     }
+    if (this.inner) {
+      this.context.helix.sync(this.inner);
+    }
     if (!cell || !this.isOpen(cell)) {
       this.close();
     }
@@ -312,7 +321,7 @@ class DrawnTable {
 
   open({ row, column }, text, selection) {
     const cell = this.cell(row, column);
-    const { t, extensions, keys } = this.context;
+    const { t, extensions, keys, helix } = this.context;
     const note = (run) => () => run(this.view);
     this.at = { row, column };
     cell.replaceChildren();
@@ -324,6 +333,7 @@ class DrawnTable {
         selection,
         extensions: [
           cellLanguage,
+          helix.extensions(this.inNormal(), () => isNormal(this.view.state)),
           extensions,
           EditorView.contentAttributes.of(() => ({ "aria-label": t("table.cell") })),
           Prec.highest(
@@ -334,7 +344,7 @@ class DrawnTable {
               { key: "ArrowUp", run: () => this.arrow(false) },
               { key: "ArrowRight", run: () => this.side(true) },
               { key: "ArrowLeft", run: () => this.side(false) },
-              { key: "Escape", run: () => this.leave(true) },
+              { key: "Escape", run: () => helix.escape() || this.leave(true) },
               { key: "ContextMenu", run: () => this.menuAtCaret() },
               { key: "Shift-F10", run: () => this.menuAtCaret() },
               { key: "Mod-a", run: () => this.selectNote() },
@@ -347,6 +357,35 @@ class DrawnTable {
         ],
       }),
     });
+  }
+
+  /** What the keys of Helix do in a cell, and not in the text of the note. */
+  inNormal() {
+    const line = (forward) => (view) => {
+      collapse(view);
+      if (!this.arrow(forward)) {
+        runKey(standardKeymap, forward ? "ArrowDown" : "ArrowUp", view);
+      }
+    };
+    const toEnd = (action) => () => {
+      this.view.dispatch(CHANGES[action](this.view.state), { scrollIntoView: true });
+      syncTables(this.view, true);
+    };
+    return {
+      beyond: (forward) => this.beside(forward),
+      up: line(false),
+      down: line(true),
+      first: toEnd("first"),
+      last: toEnd("last"),
+      undo: () => undo(this.view),
+      redo: () => redo(this.view),
+      /** The line under a cell is another row. */
+      open: () => {
+        const { row, column } = this.at;
+        this.context.helix.go(false);
+        this.addRow(row + 1, column);
+      },
+    };
   }
 
   close() {
@@ -501,6 +540,10 @@ class DrawnTable {
     if (!main.empty || main.head !== (forward ? doc.length : 0)) {
       return false;
     }
+    return this.beside(forward);
+  }
+
+  beside(forward) {
     const place = this.at.row * this.columns + this.at.column + (forward ? 1 : -1);
     if (place < 0 || place >= this.rows * this.columns) {
       return this.leave(forward);
@@ -655,6 +698,7 @@ class TableWidget extends WidgetType {
  * Draws the tables of a note.
  * @param {{ t: (key: string) => string, menu: import("./menu.js").Menu,
  *   openLink: (address: string) => void, extensions: unknown,
+ *   helix: import("./helix.js").Helix,
  *   keys: { key: string, run: (view: EditorView) => boolean }[] } | null} context what
  *   an open cell is made with, and the note's own keys that work in it too;
  *   null in a note that is only to be read

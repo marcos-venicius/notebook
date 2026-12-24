@@ -26,11 +26,11 @@ M7,feature,"Open as it was closed: tabs, scroll, note manager and window size; o
 M7,bug,Text in several columns is drawn heavier while the zoom changes,"FR-37, FR-40",done,c2417be
 M7,feature,Zoom goes smoothly from one step to the next,FR-35,done,787bcf5
 M7,bug,Words are counted as soon as a note opens,FR-39,done,2a624c0
-M7,bug,The page follows the caret in one column,FR-63,done,
+M7,bug,The page follows the caret in one column,FR-63,done,746a3f7
 M8,packaging,"install.sh, uninstall.sh, .desktop file and icon","NFR-03, NFR-04",done,0148075
 M8,feature,Hand the terminal back at once; --foreground,FR-59,done,0148075
 M8,docs,README,NFR-04,done,0148075
 M9,feature,Full width: the text takes the whole window,"FR-37, FR-38, FR-56, FR-60",done,12ab056
 M9,feature,Inline code,"FR-02, FR-03, FR-06, FR-61",done,8309889
 M9,feature,"Code blocks, colored by language","FR-02, FR-04, FR-13, FR-62",done,8309889
-M10,feature,After the MVP: NORMAL and INSERT modes with the limited Helix motions,"FR-46, FR-47, FR-48, FR-49",to do,
+M10,feature,"After the MVP: NORMAL, INSERT and SELECT modes with the limited Helix motions","FR-46, FR-47, FR-48, FR-49",done,

@@ -1,5 +1,5 @@
-//! What the user can choose (FR-43): the interface language, the theme and the
-//! notes folder.
+//! What the user can choose (FR-43): the interface language, the theme, the
+//! notes folder and the keys of Helix.
 
 use std::path::PathBuf;
 
@@ -17,6 +17,8 @@ pub struct Settings {
     pub language: Option<Language>,
     /// The color theme.
     pub theme: Theme,
+    /// Whether notes have the modes and the motions of Helix (FR-46).
+    pub helix: bool,
 }
 
 /// A language the interface is translated into.

@@ -56,12 +56,21 @@ export { yamlLanguage } from "@codemirror/lang-yaml";
 export { ensureSyntaxTree, Language, StreamLanguage, syntaxTree } from "@codemirror/language";
 export { shell } from "@codemirror/legacy-modes/mode/shell";
 export { toml } from "@codemirror/legacy-modes/mode/toml";
-export { EditorSelection, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
+export {
+  EditorSelection,
+  EditorState,
+  findClusterBreak,
+  Prec,
+  StateEffect,
+  StateField,
+} from "@codemirror/state";
 export {
   Decoration,
   drawSelection,
   EditorView,
   keymap,
+  layer,
+  RectangleMarker,
   ViewPlugin,
   WidgetType,
 } from "@codemirror/view";

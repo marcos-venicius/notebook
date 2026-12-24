@@ -118,7 +118,7 @@ pub enum Message {
         /// Its tab.
         id: u64,
     },
-    /// Use this language or theme from now on (FR-43); what is not said stays.
+    /// Use this language, theme or keys from now on (FR-43); what is not said stays.
     Settings {
         /// The interface language.
         #[serde(default)]
@@ -126,6 +126,9 @@ pub enum Message {
         /// The color theme.
         #[serde(default)]
         theme: Option<Theme>,
+        /// Whether notes have the keys of Helix.
+        #[serde(default)]
+        helix: Option<bool>,
     },
     /// How everything is on screen, to be brought back next time (FR-56).
     Remember {
@@ -177,6 +180,8 @@ pub enum Reply {
         language: Language,
         /// The theme chosen.
         theme: Theme,
+        /// Whether notes have the keys of Helix (FR-46).
+        helix: bool,
         /// The interface text, when it is no longer what it was.
         strings: Option<HashMap<String, String>>,
     },
@@ -399,14 +404,24 @@ mod tests {
             decode(r#"{"type":"settings","theme":"sereno-dark"}"#),
             Some(Message::Settings {
                 language: None,
-                theme: Some(Theme::SerenoDark)
+                theme: Some(Theme::SerenoDark),
+                helix: None
             })
         );
         assert_eq!(
             decode(r#"{"type":"settings","language":"pt-BR"}"#),
             Some(Message::Settings {
                 language: Some(Language::PtBr),
-                theme: None
+                theme: None,
+                helix: None
+            })
+        );
+        assert_eq!(
+            decode(r#"{"type":"settings","helix":true}"#),
+            Some(Message::Settings {
+                language: None,
+                theme: None,
+                helix: Some(true)
             })
         );
     }

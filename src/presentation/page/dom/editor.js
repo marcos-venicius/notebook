@@ -13,6 +13,7 @@ import {
   selectedText,
 } from "../lib/find.js";
 import { linkAt, typed } from "../lib/format.js";
+import { lineOfCaret } from "../lib/helix.js";
 import { FORMATS, KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
@@ -40,6 +41,7 @@ import {
 } from "../vendor/codemirror.js";
 import { blockMenu } from "./blocks.js";
 import { Columns } from "./columns.js";
+import { collapse, extendRows, Helix, runKey } from "./helix.js";
 import { scroller } from "./scroller.js";
 import { drawnTables, enterTable, goToRow } from "./table.js";
 
@@ -188,12 +190,21 @@ const matches = EditorView.decorations.compute([finding, "selection"], (state) =
   );
 });
 
-/** Moves the page and the caret half a screen, together (FR-57). */
-function halfScreen(forward) {
+/** Moves the page and the caret half a screen, together (FR-57); in SELECT, extending the selection. */
+function halfScreen(helix, forward) {
   return (view) => {
     const distance = (forward ? 1 : -1) * (view.dom.parentElement.clientHeight / 2);
     const { main } = view.state.selection;
     const cell = document.activeElement.closest(".open");
+    if (helix.selecting) {
+      // The selection of a cell stays in it.
+      if (!cell) {
+        const change = extendRows(view, forward, Math.abs(distance));
+        view.scrollDOM.scrollTop += distance;
+        view.dispatch(change, { scrollIntoView: true });
+      }
+      return true;
+    }
     // A caret out of sight has no place on screen: the page counts instead.
     const from = cell ? null : view.coordsAtPos(main.head);
     const { left, top } = from ?? (cell ?? view.contentDOM.parentElement).getBoundingClientRect();
@@ -248,6 +259,35 @@ const keys = [
   },
 ];
 
+const ALL_KEYS = [...keys, ...standardKeymap];
+
+/** What the keys of Helix do in a note, and not in a cell. */
+const inNote = (helix) => ({
+  up(view) {
+    collapse(view);
+    runKey(ALL_KEYS, "ArrowUp", view);
+  },
+  down(view) {
+    collapse(view);
+    runKey(ALL_KEYS, "ArrowDown", view);
+  },
+  undo,
+  redo,
+  /** As Enter at the end of the line, but for leaving an item with no text. */
+  open(view) {
+    const { to, isBare } = lineOfCaret(view.state);
+    helix.go(false);
+    if (isBare) {
+      const selection = { anchor: to + 1 };
+      const changes = { from: to, insert: "\n" };
+      view.dispatch({ changes, selection, userEvent: "input", scrollIntoView: true });
+    } else {
+      view.dispatch({ selection: { anchor: to } });
+      runKey(ALL_KEYS, "Enter", view);
+    }
+  },
+});
+
 /** Where a note never seen is. */
 const START = { pos: 0, offset: 0 };
 /** The room kept over and under a match, clear of the search bar, in pixels. */
@@ -268,13 +308,20 @@ export class Editor {
    *   onModified: (id: number, modified: boolean) => void, onChange: () => void,
    *   t: (key: string, values?: object) => string, menu: import("./menu.js").Menu,
    *   shortcuts: import("../lib/shortcuts.js").Shortcut[],
-   *   blockNames: Record<string, string[]> }} options `styleNonce` lets the
+   *   blockNames: Record<string, string[]>, onMode: (normal: boolean) => void,
+   *   actions: { next: () => void, previous: () => void, find: () => void } }} options `styleNonce` lets the
    *   library's own styles in, under the page's policy; `onModified` is told
    *   when a note gets unsaved changes, or has none left; `onChange`, when what
-   *   the note on screen has or what is selected in it changes
+   *   the note on screen has or what is selected in it changes; `onMode`, when
+   *   notes go to NORMAL or leave it, whose keys do `actions` outside the note
    */
   constructor(parent, options) {
     const { styleNonce, openLink, onModified, onChange, t, menu, shortcuts, blockNames } = options;
+    this.helix = new Helix(options.actions, (normal) => {
+      this.helix.sync(this.page);
+      options.onMode(normal);
+    });
+    const { helix } = this;
     this.t = t;
     this.onModified = onModified;
     this.notes = new Map();
@@ -297,9 +344,18 @@ export class Editor {
         editorKeys(shortcuts, id).map((key) => ({ key, run })),
       );
     const formats = Object.fromEntries(
-      Object.entries(FORMATS).map(([id, change]) => [id, bound({ change }).run]),
+      Object.entries(FORMATS).map(([id, change]) => [
+        id,
+        (view) => {
+          // The marks are put around the caret, or the link's address waits to be written.
+          if (helix.normal && (view.state.selection.main.empty || id === "link")) {
+            helix.go(false);
+          }
+          return bound({ change }).run(view);
+        },
+      ]),
     );
-    const moves = { half_down: halfScreen(true), half_up: halfScreen(false) };
+    const moves = { half_down: halfScreen(helix, true), half_up: halfScreen(helix, false) };
     this.extensions = [
       noteLanguage,
       drawn,
@@ -311,6 +367,7 @@ export class Editor {
         t,
         menu,
         openLink,
+        helix,
         extensions: [
           drawn,
           drawSelection(),
@@ -320,6 +377,7 @@ export class Editor {
         ],
         keys: keysFor({ undo, redo, ...moves }),
       }),
+      helix.extensions(inNote(helix)),
       blockMenu(t, blockNames),
       history(),
       drawSelection(),
@@ -398,6 +456,7 @@ export class Editor {
   draw() {
     const { state, place, zoom } = this.notes.get(this.shown);
     this.page.show(state, place, zoom);
+    this.helix.sync(this.page);
     this.look(this.query);
   }
 

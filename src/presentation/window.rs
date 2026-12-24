@@ -195,6 +195,8 @@ fn build_webview(
             }
         })
         // The page never leaves itself.
+        // `p` in NORMAL pastes, which the page may not do by itself.
+        .with_clipboard(true)
         .with_navigation_handler(move |url| url.starts_with(&origin))
         .with_url(protocol::url("/"));
     // Through GTK's own container: wry's generic builder only accepts an X11

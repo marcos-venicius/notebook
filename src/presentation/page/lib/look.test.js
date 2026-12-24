@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { EditorState } from "../vendor/codemirror.js";
 import { DEEPEST, lookOf, piecesOf } from "./look.js";
+import { normal } from "./mode.js";
 import { cellLanguage } from "./note.js";
 import { note } from "./support.test.js";
 
@@ -341,5 +342,16 @@ test("only the code on screen is looked at", () => {
   assert.deepEqual(
     looks(long, [{ from: 11, to: 12 }]).filter((look) => look.includes("code-")),
     ["style 11-12 code-comment"],
+  );
+});
+
+test("in NORMAL no mark shows for the caret", () => {
+  const state = note(
+    "|# **a**",
+    normal.init(() => true),
+  );
+  assert.deepEqual(
+    lookOf(state, [{ from: 0, to: state.doc.length }]).filter(({ name }) => /mark/.test(name)),
+    [],
   );
 });

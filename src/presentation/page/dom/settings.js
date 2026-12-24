@@ -18,7 +18,7 @@ export class SettingsScreen extends Modal {
     this.asked = false;
     this.element.addEventListener("change", ({ target: { name, value } }) => {
       if (name) {
-        send({ type: "settings", [name]: value });
+        send({ type: "settings", [name]: name === "helix" ? value === "on" : value });
       }
     });
     $("settings-form").addEventListener("submit", (event) => {
@@ -43,10 +43,10 @@ export class SettingsScreen extends Modal {
     return [...this.element.querySelectorAll("button, input:checked, input[type=text]")];
   }
 
-  /** What the settings are. */
-  draw({ language, theme }) {
+  /** What the settings are, by the name of each choice. */
+  draw(choices) {
     for (const input of this.element.querySelectorAll("input[type=radio]")) {
-      input.checked = input.value === (input.name === "language" ? language : theme);
+      input.checked = input.value === choices[input.name];
     }
   }
 

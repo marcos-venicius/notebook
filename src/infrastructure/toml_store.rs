@@ -76,11 +76,12 @@ mod tests {
             folder: Some("/home/ana/Notas".into()),
             language: Some(Language::PtBr),
             theme: Theme::SerenoDark,
+            helix: true,
         };
         store.save(&settings)?;
         assert_eq!(
             fs::read_to_string(&path)?,
-            "folder = \"/home/ana/Notas\"\nlanguage = \"pt-BR\"\ntheme = \"sereno-dark\"\n"
+            "folder = \"/home/ana/Notas\"\nlanguage = \"pt-BR\"\ntheme = \"sereno-dark\"\nhelix = true\n"
         );
         assert_eq!(store.load(), settings);
         Ok(())

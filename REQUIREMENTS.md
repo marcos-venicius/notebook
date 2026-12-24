@@ -14,10 +14,10 @@ What is still to be decided is in section 13.
 ## 1. Scope
 
 - **MVP**: the enriched text editor, tabs, the note manager, zoom, settings, saving and
-  installing. It has **no modes**: it is used with the mouse and the usual shortcuts of any
+  installing. It has **no modes** unless asked for (section 11): it is used with the mouse and the usual shortcuts of any
   editor. The only Helix-like keys are `j` and `k` in the note manager (FR-53) and `Ctrl+D` and
   `Ctrl+U` in the note (FR-57).
-- **After the MVP**: a short list of Helix motions (section 11).
+- **After the MVP**: a short list of Helix motions, off until turned on (section 11).
 
 ## 2. Stack and platform
 
@@ -100,7 +100,7 @@ What is still to be decided is in section 13.
   looks for text in the note, ignoring case and accents. Every match is marked as it is typed, and
   the bar shows which one is current and how many there are. `Enter` and `Shift+Enter` go to the
   next and the previous match, going round at the ends; `Esc` closes the bar and leaves the current
-  match selected. After the MVP, `/` opens it too, in NORMAL (FR-47).
+  match selected. In NORMAL, `/` opens it too (FR-47).
   - Typing goes to the first match from where the caret was, and back there when there is none.
   - It opens with the text selected in the note, when that is in one line, or else with what was
     looked for last. `Ctrl+F` in the open bar selects its text.
@@ -304,7 +304,7 @@ They work as in `csview`:
   width, help and settings, in that order. Each button's tooltip shows its shortcut.
 - **FR-39** The status line shows the note's folder and name, and its word count. The zoom takes
   the count's place while it is not 100%. The folder is shown from the notes folder, and whole for
-  a note outside it. Marks, tags and addresses of links are not counted as words.
+  a note outside it. With the keys of Helix, the mode comes first (FR-46). Marks, tags and addresses of links are not counted as words.
 - **FR-40** Notes are set in **Literata**, the interface in Inter and shortcuts in JetBrains
   Mono. All of them are embedded in the binary. Text looks the same whether or not what it is in
   scrolls. The bar of what scrolls shows while the pointer is over it.
@@ -313,14 +313,15 @@ They work as in `csview`:
   is the default.
 - **FR-42** The interface is in en-US or pt-BR. By default it follows the system's language, and
   uses en-US when that is neither. All its text comes from one translation file per language.
-- **FR-43** Settings (`Ctrl+,`): language, theme and notes folder. Changes apply at once.
+- **FR-43** Settings (`Ctrl+,`): language, theme, the keys of Helix (FR-46), which are off by
+  default, and notes folder. Changes apply at once.
   The folder is typed, as in the first run (FR-21), and is created when it does not exist. Changing
   it moves nothing, and the notes already open keep their tabs.
 - **FR-44** **Help.** `F1`, or the help button beside the settings, opens a dialog in the format of
   `csview`'s, which explains the whole app and not only its shortcuts:
   - on the left, a search field and the subjects, each with its number of entries: Writing, Blocks
-    and tables, Notes and folders, Tabs, Saving, Find and move around, Zoom and width, Settings and
-    files;
+    and tables, Notes and folders, Tabs, Saving, Find and move around, Zoom and width, Helix
+    keys, Settings and files;
   - on the right, the subject picked: a sentence that introduces it, then its entries. An entry
     says what can be done, with a detail under it when it needs one, and how: the keys, the
     Markdown to type or the mouse gesture, each with its own look. Behavior that has no key, such
@@ -385,28 +386,71 @@ as in any text editor.
 
 ## 11. After the MVP: Helix motions
 
-Only moving, selecting and changing tabs follow Helix. The app is not built around modes: the
-mouse, the menus and every shortcut of section 10 work the same in both.
+They are a **setting, off by default** (FR-43): without it there are no modes. Only moving,
+selecting and changing tabs follow Helix. The app is not built around modes: the mouse, the menus
+and every shortcut of section 10 work the same in both.
 
-- **FR-46** Two modes, NORMAL and INSERT, with Helix's **selection first** model: a motion or a
-  match selects, and then `d` acts on the selection. In NORMAL the caret is a block; the
-  status line names the mode.
+- **FR-46** Two modes, NORMAL and INSERT, and SELECT within the first, with Helix's **selection
+  first** model: a motion or a match selects, and then `d` acts on the selection. In NORMAL the
+  caret is a block over a character; the status line names the mode.
+  - There is **one mode for the whole app**: changing tabs keeps it. The app opens in NORMAL, and
+    turning the setting on goes there.
+  - With something selected, the caret is over its last character, and motions go from there.
+  - `v` goes to **SELECT**, which is NORMAL with motions that extend the selection from where it
+    started, both ends in it. The status line says SELECT. `v` or `Esc` goes back to NORMAL with it
+    still selected, as `y` and `p` do; `d` once it is deleted, and `i`, `a` and `o` go to INSERT.
+  - In SELECT a selection that starts in a cell stays in it; one that starts outside takes tables
+    whole. `Ctrl+D` and `Ctrl+U` extend it too.
+  - The selection is drawn as wide as the text, and not into its margins.
+  - A click puts the caret over the character under the pointer.
+  - What `Ctrl+V` pastes goes before that character, or in place of the selection.
 - **FR-47** The keys are these and no others:
 
   | Keys               | Action                                                        |
   | ------------------ | ------------------------------------------------------------- |
   | `h` `j` `k` `l`    | Left, down, up, right                                         |
+  | `w` / `b`          | Select up to the next word / back to the start of a word      |
   | `i` / `a` / `o`    | Insert before the selection / after it / on a new line below  |
-  | `gg` / `ge`        | Start of the note / its last line                             |
-  | `gh` / `gl` / `gs` | Start of the line / its end / its first non-blank character   |
+  | `gg` / `ge`        | First line of the note / its last line                        |
+  | `gh` / `gl` / `gs` | First character of the line / its last / its first non-blank  |
   | `gn` / `gp`        | Next / previous tab                                           |
-  | `d`                | Delete the selection                                          |
+  | `v`                | Go to SELECT, or back to NORMAL                               |
+  | `x`                | Select the line, and then the next one too                    |
+  | `u` / `U`          | Undo / redo                                                   |
+  | `y`                | Copy the selection, or the character under the caret          |
+  | `p`                | Paste after the selection                                     |
+  | `d`                | Delete the selection, or the character under the caret        |
   | `miw` / `maw`      | Select inside / around the word                               |
   | `mi<char>`         | Select inside the pair `<char>` names, such as `mi(` or `mi"` |
   | `/`                | Find in the note, as `Ctrl+F` (FR-11)                         |
-  | `Esc`              | Leave INSERT                                                  |
-
+  | `Esc`              | Leave INSERT or SELECT                                        |
+  - The arrows move as `h` `j` `k` `l` do. The line of `gh`, `gl` and `gs` is the whole one, however
+    many it takes on screen.
+  - `d` only deletes: what was copied stays. At the end of a line it joins the next one, with the
+    rules of `Delete` beside a table (FR-15) and a block of code (FR-62). Marks left with no text
+    go with it.
+  - `y` copies to the system's clipboard, as `Ctrl+C`, and leaves the selection as it is. At the end
+    of a line, with nothing selected, it does nothing.
+  - `p` pastes from there after the selection, or after the character under the caret, and selects
+    what it pasted. Text that ends with a line's end, as `x` and `y` copy it, goes under the line. A
+    cell takes it all as one line. `Ctrl+V` goes on pasting before the caret, or over the selection.
+  - `o` continues a list or the indentation of code, as `Enter` does.
+  - `w` and `b` select what they go over, so `wd` deletes a word: `w` takes the spaces after the word
+    and `b` those between it and the caret. Words are those of `miw`. With no more text in the line,
+    they go on to the next one that has some, and at a table they stop at its nearest cell.
+  - `x` takes the end of the line too, so `xd` leaves no empty line. With whole lines selected, it adds
+    the next one. A table is taken whole, and so is a block of code when the lines go past it or
+    are its fences. In a cell, `x` selects its text.
+  - `miw` takes letters, digits and `_`, or signs in a row; over a space it does nothing. `maw`
+    takes the spaces after the word too, or those before it when there are none.
+  - `mi` with `(`, `[`, `{` or `<`, or what closes it, finds the pair around the caret in the whole
+    note, pairs inside it apart. With any other sign, it finds the closest ones to either side in
+    the line, and nothing when the caret is over that sign.
+  - In a table, `h` `j` `k` `l` `w` `b` go on to the next cell and out of the table, as the arrows do, and
+    `o` adds a row under the open one.
 - **FR-48** A letter with no meaning in NORMAL does nothing: it is never typed into the note.
+  Neither do `Enter`, `Backspace`, `Delete` and `Tab`. Formatting with nothing selected, and a new
+  link, go to INSERT, where what goes between the marks is written.
   `/` opens the menu of blocks (FR-13) only in INSERT.
 - **FR-49** In NORMAL the Markdown marks stay hidden, so the text does not shift as the caret
   moves over it. In INSERT they show as in FR-04.
@@ -424,6 +468,4 @@ mouse, the menus and every shortcut of section 10 work the same in both.
 
 ## 13. Open items
 
-To be decided before the work that needs them:
-
-- [ ] Whether the Helix motions are always on or a setting (section 11)
+None.

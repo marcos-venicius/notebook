@@ -1375,6 +1375,16 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   border-left: 2px solid var(--accent);
 }
 
+/* In NORMAL the caret is a block, and dom/helix.js draws it and the selection. */
+#note .normal :is(.cm-cursorLayer, .cm-selectionLayer) {
+  display: none;
+}
+
+#note .block-caret {
+  position: absolute;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 :is(#note, #preview) .cm-selectionBackground {
   background: var(--selection);
 }
@@ -1787,7 +1797,14 @@ body:has(#menu:not([hidden])) #note .cell.open {
   font-size: 12px;
 }
 
+#status-mode {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 #status-name {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

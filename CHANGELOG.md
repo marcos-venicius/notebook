@@ -33,7 +33,9 @@ this file is the record of how it got there.
   shell, JSON, JavaScript, TypeScript, HTML, CSS, Python, Rust, Go, SQL, YAML, TOML, C and C++.
 - A button at the top, or `Alt+W`, has the text take the whole width of the window.
 - `Ctrl+F` finds text in the note, ignoring case and accents.
-- `Ctrl+,` opens the settings: language, theme and notes folder. Changes apply at once.
+- For those who use Helix, a setting gives notes its NORMAL, INSERT and SELECT modes, with a short list of its
+  keys to move, select, copy, paste and delete. It is off until you turn it on.
+- `Ctrl+,` opens the settings: language, theme, Helix keys and notes folder. Changes apply at once.
 - `F1` opens the help, which explains the whole app and has a search. `notebook --help` lists the
   shortcuts.
 - The status line shows the note's folder and name, and its word count.

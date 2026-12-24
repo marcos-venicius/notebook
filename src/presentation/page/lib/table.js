@@ -3,6 +3,7 @@
 // count from 0, the header, and leave out the line of dashes under it.
 
 import { EditorState, ensureSyntaxTree, StateField, syntaxTree } from "../vendor/codemirror.js";
+import { isNormal } from "./mode.js";
 import { replacement } from "./replace.js";
 
 /** How long an edit may wait for the whole note to be read. */
@@ -373,7 +374,9 @@ function wholeTables(transaction) {
   }
   const { from, to, anchor } = selection.main;
   const start = tableAt(state, from)?.from ?? from;
-  const end = tableAt(state, to)?.to ?? to;
+  // Whole lines in NORMAL end where the table under them starts.
+  const isAbove = isNormal(state) && tableAt(state, to)?.from === to;
+  const end = isAbove ? to : (tableAt(state, to)?.to ?? to);
   const whole = anchor === from ? { anchor: start, head: end } : { anchor: end, head: start };
   return [transaction, { selection: whole }];
 }

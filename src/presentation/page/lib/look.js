@@ -6,6 +6,7 @@ import { highlightTree } from "../vendor/codemirror.js";
 import { blockAt } from "./code.js";
 import { HIGHLIGHTER, nameIn } from "./languages.js";
 import { depthOf, partsOf } from "./lists.js";
+import { isNormal } from "./mode.js";
 import { codeOf, treeOf, underlinesIn } from "./note.js";
 
 /** Items deeper than this are drawn at this depth. */
@@ -28,9 +29,12 @@ class Looker {
     this.looks = [];
   }
 
-  /** Whether the caret or the selection touches `from` to `to`. A note only to be read has none. */
+  /**
+   * Whether the caret or the selection touches `from` to `to`. In NORMAL, and in a
+   * note only to be read, no mark shows for it (FR-49).
+   */
   isNear(from, to) {
-    if (this.state.readOnly) {
+    if (this.state.readOnly || isNormal(this.state)) {
       return false;
     }
     const { main } = this.state.selection;

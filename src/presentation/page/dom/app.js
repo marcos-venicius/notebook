@@ -67,6 +67,13 @@ const editor = new Editor($("note"), {
   styleNonce,
   openLink: (address) => send({ type: "open_link", address }),
   onModified: (id, modified) => send({ type: "modified", id, modified }),
+  // Those of the shortcuts, which are further down.
+  actions: {
+    next: () => actions.next(),
+    previous: () => actions.previous(),
+    find: () => actions.find(),
+  },
+  onMode: () => drawMode(),
   onChange: () => {
     find.draw();
     laterStatus();
@@ -131,6 +138,14 @@ function settled(run, wait) {
   };
 }
 
+/** The mode the notes are in, with the keys of Helix (FR-46). */
+function drawMode() {
+  const { isOn, normal, selecting } = editor.helix;
+  const mode = selecting ? "status.select" : "status.normal";
+  $("status-mode").hidden = !isOn;
+  $("status-mode").textContent = t(normal ? mode : "status.insert");
+}
+
 /** The status line (FR-39): where the note is, and its words or its zoom. */
 function drawStatus() {
   if (!active) {
@@ -189,14 +204,15 @@ function fail(id, text) {
 }
 
 const replies = {
-  settings({ language, theme, strings }) {
+  settings({ language, theme, helix, strings }) {
     const root = document.documentElement;
     if (theme === "system") {
       delete root.dataset.theme;
     } else {
       root.dataset.theme = theme;
     }
-    settings.draw({ language, theme });
+    settings.draw({ language, theme, helix: helix ? "on" : "off" });
+    editor.helix.use(helix);
     if (strings) {
       translate = translator(strings);
       root.lang = language;

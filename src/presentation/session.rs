@@ -138,8 +138,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
     pub fn receive(&mut self, message: Message) -> Vec<Effect> {
         let effects = match message {
             Message::Ready => {
-                let theme = self.theme();
-                let mut effects = vec![self.told_settings(theme, None)];
+                let mut effects = vec![self.told_settings(&self.settings.load(), None)];
                 if self.settled {
                     effects.extend(self.start());
                 } else {
@@ -150,7 +149,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
                 effects
             }
             Message::UseFolder { folder } => self.settle_in(&folder),
-            Message::Settings { language, theme } => self.set(language, theme),
+            Message::Settings {
+                language,
+                theme,
+                helix,
+            } => self.set(language, theme, helix),
             Message::Remember {
                 wide,
                 manager,
@@ -223,11 +226,17 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
         effects
     }
 
-    /// Takes a language or a theme, and uses it at once.
-    fn set(&mut self, language: Option<Language>, theme: Option<Theme>) -> Vec<Effect> {
+    /// Takes a language, a theme or the keys of Helix, and uses it at once.
+    fn set(
+        &mut self,
+        language: Option<Language>,
+        theme: Option<Theme>,
+        helix: Option<bool>,
+    ) -> Vec<Effect> {
         let mut settings = self.settings.load();
         settings.language = language.or(settings.language);
         settings.theme = theme.unwrap_or(settings.theme);
+        settings.helix = helix.unwrap_or(settings.helix);
         // What cannot be written still holds until Notebook closes.
         self.settings.save(&settings).ok();
         let mut effects = Vec::new();
@@ -238,17 +247,22 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
             self.desk.call_new(strings.text("note.untitled").to_owned());
             texts = Some(strings.texts().clone());
         }
-        effects.push(self.told_settings(settings.theme, texts));
+        effects.push(self.told_settings(&settings, texts));
         if self.settled {
             effects.push(self.tabs());
         }
         effects
     }
 
-    fn told_settings(&self, theme: Theme, strings: Option<HashMap<String, String>>) -> Effect {
+    fn told_settings(
+        &self,
+        settings: &Settings,
+        strings: Option<HashMap<String, String>>,
+    ) -> Effect {
         Effect::Tell(Reply::Settings {
             language: self.language,
-            theme,
+            theme: settings.theme,
+            helix: settings.helix,
             strings,
         })
     }
@@ -723,6 +737,7 @@ mod tests {
         Effect::Tell(Reply::Settings {
             language,
             theme,
+            helix: false,
             strings: strings.map(|language| Strings::new(language).texts().clone()),
         })
     }
@@ -1148,7 +1163,11 @@ mod tests {
     fn a_language_or_a_theme_is_used_at_once() {
         let store = Memory::default();
         let mut session = new_session(&store, None);
-        let set = |language, theme| Message::Settings { language, theme };
+        let set = |language, theme| Message::Settings {
+            language,
+            theme,
+            helix: None,
+        };
         assert_eq!(session.theme(), Theme::System);
         assert_eq!(
             session.receive(set(None, Some(Theme::SerenoDark))),
@@ -1177,8 +1196,34 @@ mod tests {
                 folder: Some("/notes".into()),
                 language: Some(Language::PtBr),
                 theme: Theme::SerenoDark,
+                helix: false,
             }
         );
+    }
+
+    #[test]
+    fn the_keys_of_helix_are_a_choice_that_stays() {
+        let store = Memory::default();
+        let mut session = new_session(&store, None);
+        let set = |helix| Message::Settings {
+            language: None,
+            theme: None,
+            helix,
+        };
+        let told = |helix| {
+            Effect::Tell(Reply::Settings {
+                language: Language::EnUs,
+                theme: Theme::System,
+                helix,
+                strings: None,
+            })
+        };
+        assert_eq!(session.receive(Message::Ready)[0], told(false));
+        assert_eq!(session.receive(set(Some(true)))[0], told(true));
+        assert!(session.settings.load().helix);
+        assert_eq!(session.receive(set(None))[0], told(true));
+        assert_eq!(session.receive(Message::Ready)[0], told(true));
+        assert_eq!(session.receive(set(Some(false)))[0], told(false));
     }
 
     #[test]
@@ -1189,6 +1234,7 @@ mod tests {
             folder: Some("/notes".into()),
             language: Some(Language::PtBr),
             theme: Theme::SerenoLight,
+            helix: false,
         };
         let mut session = session_with(&store, chosen, State::default());
         assert_eq!(session.language(), Language::PtBr);
