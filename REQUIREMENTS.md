@@ -164,8 +164,9 @@ What is still to be decided is in section 13.
 They work as in `csview`:
 
 - **FR-27** Each open note is a tab, and a tab shows one note: the MVP has no split view. `Ctrl+T`
-  or the `+` opens an empty tab; `Ctrl+W`, the `×` or the middle button closes one; `Ctrl+Tab`
-  and `Ctrl+Shift+Tab` go through them. Dragging reorders them.
+  or the `+` opens an empty tab, which is a new note, as `Ctrl+N` does (FR-32); `Ctrl+W`, the `×`
+  or the middle button closes one; `Ctrl+Tab` and `Ctrl+Shift+Tab` go through them, round at
+  either end. Dragging reorders them. Closing the last tab leaves a new note in its place.
 - **FR-28** **A note is never open in two tabs.** Opening one that already has a tab focuses that
   tab, as it was left, and opens no other. This holds wherever it is opened from: the manager,
   "Open a note" or a link in another note.
@@ -174,25 +175,35 @@ They work as in `csview`:
 ## 8. Saving
 
 - **FR-30** Saving is **manual**, with `Ctrl+S`. There is no auto-save.
-- **FR-31** A note with unsaved changes shows `●` in its tab and beside its name in the note
+- **FR-31** A note with unsaved changes shows `●` in its tab, in place of the `×`, which comes back
+  under the pointer, and beside its name in the note
   manager. Both go away when it is saved, or when undo brings it back to what is on disk.
   A closed folder with such a note inside, at any depth, shows an outlined dot, `○`; opened, it
   gives way to the dots of what is in it.
 - **FR-55** Closing a tab, or the app, with unsaved changes asks first, as in `csview`:
   - with one note, "Save the changes?" names it and offers Cancel, Don't save and Save;
   - with several, it lists them and offers Cancel, Discard all and Save all;
-  - Cancel and `Esc` close nothing. If a save fails, nothing closes and the note stays pending;
+  - Cancel and `Esc` close nothing. If a save fails, nothing closes, the note stays pending and its
+    tab is shown;
   - saving a new note from here names it as `Ctrl+S` does (FR-32).
 - **FR-32** `Ctrl+N` opens a new note. Its first `Ctrl+S` asks nothing: it saves the note at the
   root of the notes folder as "Untitled" ("Sem título" in pt-BR), then "Untitled 2",
-  "Untitled 3" and so on, taking the lowest number free. The user renames or moves it from the
+  "Untitled 3" and so on, taking the lowest number free. The name of a note that is open counts as
+  taken, even with its file gone. The user renames or moves it from the
   manager when they want to.
 - **FR-33** Saving writes to a temporary file and swaps it in atomically. If it fails, the file
-  on disk stays intact and the changes stay pending.
+  on disk stays intact, the changes stay pending and a bar over the note says why.
   The file keeps its permissions. When the note is a symbolic link, the file it leads to is the
   one saved and the link stays.
 - **FR-34** If an open note changes on disk, a bar offers to reload it. With unsaved changes, it
   asks whether to reload and lose them or to keep them.
+  - The note is not saved over the change until the bar is answered. Once the user keeps their note,
+    or closes the bar, saving writes over what is on disk, and the note counts as unsaved until
+    then (FR-31).
+  - Undo brings back what the note had before reloading. What is on disk is not loaded when it is
+    not UTF-8 text.
+  - If the file is gone, the bar says so, the note counts as unsaved and saving writes it again.
+  - Each change is told once. A file written again with the same bytes has not changed.
 
 ## 9. Zoom
 

@@ -18,4 +18,7 @@ pub trait NoteStore {
     ///
     /// When it cannot be written; the note is then as it was.
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Whether there is anything at `path`: a note, a folder or a link.
+    fn exists(&self, path: &Path) -> bool;
 }

@@ -4,4 +4,5 @@
 pub mod i18n;
 pub mod ipc;
 pub mod protocol;
+pub mod session;
 pub mod window;

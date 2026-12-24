@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use notebook::application::notes::{open, save};
+use notebook::application::notes::OpenNote;
 use notebook::infrastructure::note_files::NoteFiles;
 
 /// Awkward files, in code because git would convert their line endings.
@@ -55,10 +55,11 @@ const AWKWARD: &[(&str, &str)] = &[
 fn assert_round_trip(folder: &Path, name: &str, bytes: &[u8]) {
     let path = folder.join("note.md");
     fs::write(&path, bytes).unwrap();
-    let note = open(&NoteFiles, &path).unwrap();
+    let mut note = OpenNote::open(&NoteFiles, &path).unwrap();
+    let text = note.saved_text().unwrap().to_owned();
     // Gone, so that what is read next was written by the save.
     fs::remove_file(&path).unwrap();
-    save(&NoteFiles, &path, &note).unwrap();
+    note.save(&NoteFiles, text, || unreachable!()).unwrap();
     assert_eq!(fs::read(&path).unwrap(), bytes, "{name}");
 }
 

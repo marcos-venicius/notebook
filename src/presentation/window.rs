@@ -1,6 +1,8 @@
 //! The window and its webview. GUI glue: it needs a display, so it is left
 //! out of mutation testing and checked by running Notebook.
 
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -16,8 +18,9 @@ use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix};
 use super::i18n::Strings;
 use super::ipc::{self, Message};
 use super::protocol::{self, SCHEME};
+use super::session::{Effect, Session};
+use crate::application::ports::NoteStore;
 use crate::application::settings::{Language, Theme};
-use crate::domain::link::is_web_address;
 
 /// The size the window opens at, in logical pixels.
 const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
@@ -26,9 +29,20 @@ const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
 /// so that a page that never answers still leaves a window to close.
 const REVEAL_ANYWAY: Duration = Duration::from_secs(5);
 
+/// Tells of the files it is given when they change on disk.
+pub trait Watch {
+    /// Watches `files` from now on, and no others.
+    fn watch(&mut self, files: BTreeSet<PathBuf>);
+}
+
+/// Makes a [`Watch`] that calls what it is given with the files that changed,
+/// from any thread; none when the system cannot watch files.
+pub type MakeWatch = fn(Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watch>>;
+
 enum UserEvent {
     Page(Message),
     Reveal,
+    Changed(Vec<PathBuf>),
 }
 
 /// Opens the window and runs until it is closed.
@@ -36,7 +50,12 @@ enum UserEvent {
 /// # Errors
 ///
 /// When the window or its webview cannot be made, with the reason.
-pub fn run(language: Language, theme: Theme) -> Result<(), String> {
+pub fn run<S: NoteStore + 'static>(
+    language: Language,
+    theme: Theme,
+    mut session: Session<S>,
+    make_watch: MakeWatch,
+) -> Result<(), String> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title(Strings::new(language).text("app.name"))
@@ -52,25 +71,50 @@ pub fn run(language: Language, theme: Theme) -> Result<(), String> {
         thread::sleep(REVEAL_ANYWAY);
         late.send_event(UserEvent::Reveal).ok();
     });
+    let changes = event_loop.create_proxy();
+    let mut watch = make_watch(Box::new(move |files| {
+        changes.send_event(UserEvent::Changed(files)).ok();
+    }));
+    let mut watched = BTreeSet::new();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        match event {
-            Event::UserEvent(UserEvent::Page(Message::Ready) | UserEvent::Reveal) => {
-                if !window.is_visible() {
-                    window.set_visible(true);
-                    webview.focus().ok();
+        let effects = match event {
+            Event::UserEvent(UserEvent::Page(message)) => session.receive(message),
+            Event::UserEvent(UserEvent::Reveal) => vec![Effect::Reveal],
+            Event::UserEvent(UserEvent::Changed(files)) => session.look(&files),
+            Event::WindowEvent { event, .. } => match event {
+                WindowEvent::CloseRequested => session.close(),
+                // For what the watcher cannot see, such as the file a link
+                // leads to.
+                WindowEvent::Focused(true) => {
+                    let files: Vec<PathBuf> = session.files().into_iter().collect();
+                    session.look(&files)
                 }
-            }
-            Event::UserEvent(UserEvent::Page(Message::OpenLink { address })) => {
-                if is_web_address(&address) {
-                    open_outside(address);
+                _ => return,
+            },
+            _ => return,
+        };
+        for effect in effects {
+            match effect {
+                Effect::Tell(reply) => {
+                    webview.evaluate_script(&reply.script()).ok();
                 }
+                Effect::Reveal => {
+                    if !window.is_visible() {
+                        window.set_visible(true);
+                        webview.focus().ok();
+                    }
+                }
+                Effect::Browse(address) => open_outside(address),
+                Effect::Exit => *control_flow = ControlFlow::Exit,
             }
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => *control_flow = ControlFlow::Exit,
-            _ => {}
+        }
+        let files = session.files();
+        if files != watched {
+            if let Some(watch) = &mut watch {
+                watch.watch(files.clone());
+            }
+            watched = files;
         }
     })
 }

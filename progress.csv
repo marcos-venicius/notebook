@@ -4,18 +4,18 @@ M0,tooling,"Commit-msg hook and scripts/check.sh, adapted from csview",NFR-07,do
 M1,feature,"Prototype to choose the editor's library: marks at the caret, a table, unchanged files and columns, in WebKitGTK","NFR-08, FR-01, FR-04, FR-12, FR-16, FR-37",done,96766f4
 M2,feature,"Window, embedded fonts and assets, Sereno themes, en-US and pt-BR","NFR-01, NFR-06, FR-38, FR-40, FR-41, FR-42",done,ac3cb9a
 M2,feature,Read and write Markdown with nothing lost,"FR-02, FR-12, FR-20",done,ac3cb9a
-M3,feature,"Paragraphs, headings, quotes and dividers","FR-02, FR-03, FR-04",done,
-M3,feature,"Bold, italic, underline and links","FR-02, FR-03, FR-05, FR-06, FR-08",done,
-M3,feature,"Bulleted, numbered and task lists","FR-02, FR-03, FR-07, FR-09",done,
-M3,feature,Undo and redo; half a screen down and up,"FR-10, FR-57",done,
-M4,feature,"Save, unsaved mark, confirmation on closing, new note","FR-30, FR-31, FR-32, FR-33, FR-55",to do,
-M4,feature,Changes on disk while a note is open,FR-34,to do,
+M3,feature,"Paragraphs, headings, quotes and dividers","FR-02, FR-03, FR-04",done,7df2779
+M3,feature,"Bold, italic, underline and links","FR-02, FR-03, FR-05, FR-06, FR-08",done,7df2779
+M3,feature,"Bulleted, numbered and task lists","FR-02, FR-03, FR-07, FR-09",done,7df2779
+M3,feature,Undo and redo; half a screen down and up,"FR-10, FR-57",done,7df2779
+M4,feature,"Save, unsaved mark, confirmation on closing, new note","FR-30, FR-31, FR-32, FR-33, FR-55",done,
+M4,feature,Changes on disk while a note is open,FR-34,done,
+M4,feature,Tabs,"FR-27, FR-29",done,
 M5,feature,First run: choose the notes folder,FR-21,to do,
-M5,feature,"Note manager: browse, create, rename, delete, with its menus and keyboard","FR-22, FR-23, FR-24, FR-26, FR-31, FR-52, FR-53",to do,
+M5,feature,"Note manager: browse, create, rename, delete, with its menus and keyboard","FR-22, FR-23, FR-24, FR-26, FR-28, FR-31, FR-52, FR-53",to do,
 M5,feature,Move notes and folders by animated drag and drop,"FR-50, FR-51, FR-52",to do,
 M5,feature,Search notes and folders in the manager,FR-54,to do,
-M5,feature,Tabs,"FR-27, FR-28, FR-29",to do,
-M5,feature,Open a note by name,FR-25,to do,
+M5,feature,Open a note by name,"FR-25, FR-28",to do,
 M6,feature,Block menu opened with /,"FR-13, FR-14",to do,
 M6,feature,Tables,"FR-15, FR-16, FR-17, FR-18, FR-19",to do,
 M7,feature,"Zoom with no limit, reflow, and columns when zoomed out","FR-35, FR-36, FR-37",to do,

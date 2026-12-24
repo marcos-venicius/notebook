@@ -10,6 +10,8 @@ publish = false
 # Every dependency carries the reason it is here, and the next one has to earn
 # its line too (see CLAUDE.md). Each one arrives with the code that needs it.
 [dependencies]
+# Tells when an open note changes on disk (FR-34), through inotify.
+notify = "8.2.2"
 # The messages between Rust and the page, and the translation files.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"

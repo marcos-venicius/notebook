@@ -3,6 +3,7 @@
 
 pub mod atomic_file;
 pub mod note_files;
+pub mod watcher;
 
 #[cfg(test)]
 mod test_support;

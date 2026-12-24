@@ -249,19 +249,28 @@ button:focus-visible {
   stroke-linejoin: round;
 }
 
+/* The tabs never wrap or scroll: they shrink together, and the + after them
+   stays in reach. */
 .tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
   width: 190px;
+  /* The × and the padding round it: a tab too narrow to read can still be
+     closed. */
+  min-width: 40px;
   height: 32px;
   margin-bottom: -1px;
-  padding: 0 14px;
-  overflow: hidden;
+  padding: 0 6px 0 14px;
   border: 1px solid transparent;
   border-radius: 8px 8px 0 0;
-  background: none;
   color: var(--soft);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.tab:hover {
+  background: var(--panel);
 }
 
 .tab[aria-selected="true"] {
@@ -270,6 +279,174 @@ button:focus-visible {
   background: var(--bg);
   color: var(--fg);
   font-weight: 500;
+}
+
+.tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.tab-close::before {
+  content: "\00d7";
+}
+
+/* Unsaved changes (FR-31): the dot gives way to the × under the pointer. */
+.tab-close.modified:not(:hover)::before {
+  color: var(--accent);
+  content: "\25cf";
+  font-size: 10px;
+}
+
+.tab-close:hover {
+  background: var(--edge);
+  color: var(--fg);
+}
+
+/* Lifted off the strip while dragged, following the pointer by a transform
+   that dom/tabs.js sets. */
+.tab.dragging {
+  z-index: 1;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  opacity: 0.9;
+}
+
+/* The tabs passed slide out of the way, and the dragged one slides into its
+   place when let go; DRAG_SETTLE in dom/tabs.js waits this long. */
+.sorting .tab:not(.dragging),
+.tab.settling {
+  transition: transform 0.15s ease;
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.primary,
+.secondary {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.secondary:hover {
+  background: var(--strong);
+}
+
+.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.primary:focus-visible {
+  outline-offset: 2px;
+}
+
+/* What there is to say of the note on screen: it changed on disk (FR-34), or
+   something failed. */
+#bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 5px 8px 5px 14px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--strong);
+}
+
+#bar > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#bar-text {
+  flex: 1;
+  min-width: 0;
+}
+
+#bar[hidden],
+#bar-close[hidden],
+.modal[hidden] {
+  display: none;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--backdrop);
+}
+
+.dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 20px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dialog p {
+  margin: 0;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.dialog ul {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  line-height: 1.8;
+}
+
+.dialog .buttons {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.dialog .buttons button {
+  height: 36px;
+  padding: 0 16px;
 }
 
 /* The note. The library styles its own parts; what is under #note here wins

@@ -6,6 +6,7 @@ import { KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
 import { noteLanguage } from "../lib/note.js";
+import { replacement } from "../lib/replace.js";
 import {
   Decoration,
   deleteMarkupBackward,
@@ -152,63 +153,169 @@ const keys = [
   { key: "Backspace", run: deleteMarkupBackward },
 ];
 
-/** The editor of one note. */
+/**
+ * The notes of every tab, one of them on screen. Each keeps its own undo
+ * history, caret and scroll (FR-29).
+ *
+ * A note is `state`, the library's; `scroll`, where it was left; `saved`, the
+ * text on disk, or null when there is none; `sent`, the texts sent to be saved
+ * with no answer yet, oldest first; and `modified`, as last told.
+ */
 export class Editor {
   /**
    * @param {HTMLElement} parent where it goes
-   * @param {string} text the note
-   * @param {{ label: string, styleNonce: string, openLink: (address: string) => void }} options
-   *   `styleNonce` lets the library's own styles in, under the page's policy
+   * @param {{ label: string, styleNonce: string, openLink: (address: string) => void,
+   *   onModified: (id: number, modified: boolean) => void }} options
+   *   `styleNonce` lets the library's own styles in, under the page's policy;
+   *   `onModified` is told when a note gets unsaved changes, or has none left
    */
-  constructor(parent, text, { label, styleNonce, openLink }) {
-    this.view = new EditorView({
-      parent,
-      state: EditorState.create({
-        doc: text,
-        extensions: [
-          // Any `\r` in the text stays there (FR-12).
-          EditorState.lineSeparator.of("\n"),
-          history(),
-          drawSelection(),
-          EditorView.lineWrapping,
-          EditorView.cspNonce.of(styleNonce),
-          EditorView.contentAttributes.of({ "aria-label": label }),
-          noteLanguage,
-          look,
-          renumbering,
-          caretBounds,
-          Prec.high(keymap.of(keys)),
-          keymap.of(standardKeymap),
-          EditorView.inputHandler.of((view, from, to, inserted) => {
-            const change = typed(view.state, from, to, inserted);
-            if (change) {
-              view.dispatch(change, { scrollIntoView: true });
+  constructor(parent, { label, styleNonce, openLink, onModified }) {
+    this.onModified = onModified;
+    this.notes = new Map();
+    this.shown = null;
+    this.blank = EditorState.create({
+      extensions: [
+        // Any `\r` in the text stays there (FR-12).
+        EditorState.lineSeparator.of("\n"),
+        history(),
+        drawSelection(),
+        EditorView.lineWrapping,
+        EditorView.cspNonce.of(styleNonce),
+        EditorView.contentAttributes.of({ "aria-label": label }),
+        noteLanguage,
+        look,
+        renumbering,
+        caretBounds,
+        Prec.high(keymap.of(keys)),
+        keymap.of(standardKeymap),
+        EditorView.inputHandler.of((view, from, to, inserted) => {
+          const change = typed(view.state, from, to, inserted);
+          if (change) {
+            view.dispatch(change, { scrollIntoView: true });
+          }
+          return Boolean(change);
+        }),
+        EditorView.domEventHandlers({
+          mousedown(event, view) {
+            const pos = event.ctrlKey && event.button === 0 ? view.posAtCoords(event) : null;
+            const address = pos === null ? null : linkAt(view.state, pos);
+            if (address === null) {
+              return false;
             }
-            return Boolean(change);
-          }),
-          EditorView.domEventHandlers({
-            mousedown(event, view) {
-              const pos = event.ctrlKey && event.button === 0 ? view.posAtCoords(event) : null;
-              const address = pos === null ? null : linkAt(view.state, pos);
-              if (address === null) {
-                return false;
-              }
-              event.preventDefault();
-              openLink(address);
-              return true;
-            },
-          }),
-        ],
-      }),
+            event.preventDefault();
+            openLink(address);
+            return true;
+          },
+        }),
+        EditorView.updateListener.of(({ docChanged, state }) => {
+          const note = this.notes.get(this.shown);
+          if (note) {
+            note.state = state;
+            if (docChanged) {
+              this.compare(this.shown);
+            }
+          }
+        }),
+      ],
     });
+    this.view = new EditorView({ parent, state: this.blank });
   }
 
   focus() {
     this.view.focus();
   }
 
-  /** The note's text, to be saved. */
-  text() {
-    return this.view.state.sliceDoc();
+  /** Shows the note of tab `id`, a new one when it was never seen. */
+  show(id) {
+    if (id === this.shown) {
+      return;
+    }
+    const left = this.notes.get(this.shown);
+    if (left) {
+      left.scroll = this.view.scrollSnapshot();
+    }
+    if (!this.notes.has(id)) {
+      const state = this.blank;
+      this.notes.set(id, { state, scroll: null, saved: state.doc, sent: [], modified: false });
+    }
+    const { state, scroll } = this.notes.get(id);
+    this.shown = id;
+    this.view.setState(state);
+    if (scroll) {
+      this.view.dispatch({ effects: scroll });
+    }
+  }
+
+  /** Forgets every note but those of the tabs `ids`. */
+  keepOnly(ids) {
+    for (const id of this.notes.keys()) {
+      if (!ids.includes(id)) {
+        this.notes.delete(id);
+      }
+    }
+  }
+
+  /** The text of the note of tab `id`, to be saved. */
+  textToSave(id) {
+    const { state, sent } = this.notes.get(id);
+    sent.push(state.doc);
+    return state.sliceDoc();
+  }
+
+  /** What was sent first is on disk now. */
+  saved(id) {
+    this.settle(id, (note) => {
+      note.saved = note.sent.shift();
+    });
+  }
+
+  /** What was sent first is not. */
+  notSaved(id) {
+    this.settle(id, (note) => note.sent.shift());
+  }
+
+  /** What is on disk is now `text`, or nothing when it is null. */
+  onDisk(id, text) {
+    this.settle(id, (note) => {
+      note.saved = text === null ? null : note.state.toText(text);
+    });
+  }
+
+  /** Puts `text`, from the disk, in place of the note, which undo brings back. */
+  load(id, text) {
+    this.settle(id, (note) => {
+      const change = {
+        changes: replacement(note.state.sliceDoc(), text),
+        // As it is: our own rules would change what the file has.
+        filter: false,
+      };
+      if (id === this.shown) {
+        this.view.dispatch(change);
+      } else {
+        note.state = note.state.update(change).state;
+      }
+      note.saved = note.state.doc;
+    });
+  }
+
+  /** Changes a note, then tells whether it has unsaved changes. */
+  settle(id, change) {
+    const note = this.notes.get(id);
+    if (note) {
+      change(note);
+      // Rust may have it otherwise: it takes a saved note as unmodified, and
+      // more may have been typed since.
+      note.modified = null;
+      this.compare(id);
+    }
+  }
+
+  compare(id) {
+    const note = this.notes.get(id);
+    const modified = note.saved === null || !note.saved.eq(note.state.doc);
+    if (modified !== note.modified) {
+      note.modified = modified;
+      this.onModified(id, modified);
+    }
   }
 }

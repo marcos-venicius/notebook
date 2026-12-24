@@ -8,9 +8,10 @@ Rust binary built on tao + wry, Linux only for now. Its siblings are `~/tools/cs
 (`csview`), whose architecture and way of working it follows, and `~/tools/mark`. Look there
 first for anything this project needs (see "Reuse before you write").
 
-**Notes cannot be opened or saved yet.** Milestone M3 brought the editor, with every block and format
-but tables, on an empty note: the reading and writing of files (M2) is there and tested, but nothing
-on screen uses it before M4. The buttons of the tab strip stay disabled until what they open exists.
+**Existing notes cannot be opened yet.** Milestone M4 brought tabs, saving and changes on disk, for
+notes made in the same run. Opening a note, and choosing the folder, arrive with M5: until then notes
+go to `~/Notas` or `~/Notes`, by the language, which `main.rs` sets. The buttons of the tab strip stay
+disabled until what they open exists. To try the binary, give it another `HOME`.
 The installer and its tests arrive with M8.
 
 ## Ground rules
@@ -258,6 +259,10 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   `page/vendor/codemirror.js`; its README has the commands that make it. The library puts its
   styles in a `<style>` element, which the page's policy lets in by a nonce: a test page with a
   looser policy hides what the real window blocks, so check the real binary too.
+- **How a note is kept**: the page has the text, `application/notes.rs` what its file last held, and
+  `application/desk.rs` the tabs, saving and closing. `presentation/session.rs` turns each message
+  of the page into what the window does. The page tells Rust when a note differs from what is on
+  disk; Rust decides everything else.
 - The module layout above is the target. Before adding a module, crate or folder that does not
   fit it, ask.
 

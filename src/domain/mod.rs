@@ -3,4 +3,6 @@
 //! filesystem or threads.
 
 pub mod link;
+pub mod names;
 pub mod note_text;
+pub mod tabs;

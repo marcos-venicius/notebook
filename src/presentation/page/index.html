@@ -26,10 +26,8 @@
           <path d="M9 5v14" />
         </svg>
       </button>
-      <div id="tabs-list" role="tablist">
-        <button class="tab" type="button" role="tab" aria-selected="true" data-i18n="note.untitled"></button>
-      </div>
-      <button class="icon" type="button" disabled data-i18n-label="tabs.new">
+      <div id="tabs-list" role="tablist"></div>
+      <button id="tabs-new" class="icon" type="button" data-i18n-label="tabs.new" data-shortcut="Ctrl+T">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>
       </button>
       <span class="spacer"></span>
@@ -48,7 +46,31 @@
         </svg>
       </button>
     </nav>
+    <div id="bar" role="status" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 8v5M12 16.5h.01" />
+        <circle cx="12" cy="12" r="9" />
+      </svg>
+      <span id="bar-text"></span>
+      <span id="bar-buttons" class="buttons"></span>
+      <button id="bar-close" class="icon" type="button" data-i18n-label="bar.close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </div>
     <main id="note"></main>
-    <footer id="status"><span data-i18n="note.untitled"></span></footer>
+    <footer id="status"><span id="status-name"></span></footer>
+    <div id="closing" class="modal" hidden>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="closing-title" aria-describedby="closing-text">
+        <!-- biome-ignore lint/a11y/useHeadingContent: app.js fills it from the translation files -->
+        <h2 id="closing-title" data-i18n="close.title"></h2>
+        <p id="closing-text"></p>
+        <ul id="closing-notes"></ul>
+        <div class="buttons">
+          <button class="secondary" type="button" data-close data-i18n="close.cancel"></button>
+          <button id="closing-discard" class="secondary" type="button"></button>
+          <button id="closing-save" class="primary" type="button"></button>
+        </div>
+      </div>
+    </div>
   </body>
 </html>
