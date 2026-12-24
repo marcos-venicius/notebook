@@ -7,6 +7,7 @@
 // and where to cut is in ../lib/columns.js.
 
 import { columnsIn, cutOf } from "../lib/columns.js";
+import { scrollToShow } from "../lib/scrolling.js";
 import { GLIDE, scaleAt, scaleOf } from "../lib/zoom.js";
 import { EditorSelection, EditorView, Prec } from "../vendor/codemirror.js";
 import { scroller } from "./scroller.js";
@@ -16,6 +17,9 @@ import { caretIn, hasFocus, rowsAt, syncTables } from "./table.js";
 const SIZE = 18;
 /** How often a place may be looked for again while the note is being measured. */
 const TRIES = 30;
+
+/** The room kept over and under the caret, in pixels. */
+const MARGIN = 5;
 
 /** Whether the desktop asks for less motion. */
 const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -53,6 +57,7 @@ export class Columns {
     this.goal = false;
     /** Whether the caret is to come into sight. */
     this.chase = false;
+    this.margin = MARGIN;
     this.tries = 0;
     /** What each column shows: from `top` to `bottom` of the whole note, in its view. */
     this.ends = [];
@@ -63,8 +68,8 @@ export class Columns {
   /** What the views need besides the note's own. */
   get extensions() {
     return [
-      // With several columns, nothing scrolls but the way they are laid out.
-      Prec.highest(EditorView.scrollHandler.of(() => this.count > 1)),
+      // The library scrolls only what the user can scroll by themselves: see follow() and bring().
+      Prec.highest(EditorView.scrollHandler.of(() => true)),
       EditorView.mouseSelectionStyle.of((_, event) =>
         this.count > 1 && event.detail === 1 ? this.dragging(event) : null,
       ),
@@ -124,6 +129,7 @@ export class Columns {
       if (scrollIntoView) {
         this.goal = false;
         this.chase = true;
+        this.margin = MARGIN;
         this.tries = 0;
       }
     }
@@ -134,18 +140,13 @@ export class Columns {
     this.later();
   }
 
-  /** Brings the match the search went to into sight, also inside a table. */
-  chaseCaret() {
+  /** Brings the caret, or the match the search went to, into sight, `margin` clear of the edges. */
+  chaseCaret(margin = MARGIN) {
+    this.goal = false;
     this.chase = true;
+    this.margin = margin;
     this.tries = 0;
     this.later();
-    if (this.count === 1) {
-      const [view] = this.views;
-      const show = () =>
-        view.contentDOM.querySelector(".table .current")?.scrollIntoView({ block: "nearest" });
-      // Once the table is drawn, which only comes with the scroll to it.
-      view.requestMeasure({ read: () => requestAnimationFrame(show) });
-    }
   }
 
   dispatch(...specs) {
@@ -280,6 +281,8 @@ export class Columns {
           this.layOut();
         } else if (this.goal) {
           this.goBack();
+        } else if (this.chase) {
+          this.bring();
         }
       });
     }
@@ -320,6 +323,38 @@ export class Columns {
     this.tries += isThere ? TRIES / 5 : 1;
     this.goal = this.tries < TRIES;
     if (this.goal) {
+      view.requestMeasure();
+      this.later();
+    }
+  }
+
+  /** Scrolls to the caret, until the lines on the way are measured. */
+  bring() {
+    const [view] = this.views;
+    const { scrollDOM } = view;
+    const { scrollTop, clientHeight } = scrollDOM;
+    const origin = scrollDOM.getBoundingClientRect().top - scrollTop;
+    const caret = caretIn(view);
+    const line = view.lineBlockAt(this.state.selection.main.head);
+    const { top, bottom } = caret ?? {
+      top: view.documentTop + line.top,
+      bottom: view.documentTop + line.top,
+    };
+    const wanted = scrollToShow(
+      { top: top - origin, bottom: bottom - origin },
+      {
+        scroll: scrollTop,
+        height: clientHeight,
+        margin: this.margin,
+        // Under the padding, but not a line under it.
+        start: view.documentPadding.top * 1.5,
+      },
+    );
+    scrollDOM.scrollTop = wanted;
+    this.tries += 1;
+    const isThere = caret !== null && Math.abs(scrollDOM.scrollTop - scrollTop) < 1;
+    this.chase = !isThere && this.tries < TRIES;
+    if (this.chase) {
       view.requestMeasure();
       this.later();
     }

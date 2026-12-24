@@ -40,6 +40,19 @@ export function scrollKeyDelta(key, page) {
   );
 }
 
+/**
+ * Where to scroll a box `height` pixels high, now at `scroll`, for what goes
+ * from `top` to `bottom` in it to show, `margin` pixels clear of its edges. What
+ * is at `start` or over it, where the text starts, is shown with all there is above.
+ */
+export function scrollToShow({ top, bottom }, { scroll, height, margin, start }) {
+  if (top <= start) {
+    return 0;
+  }
+  const least = Math.max(scroll, bottom + margin - height);
+  return Math.max(0, Math.min(least, top - margin));
+}
+
 /** The thumb's size and place on a track `track` pixels long, or null when all of `total` shows. */
 export function thumb(top, total, visible, track) {
   if (total <= visible) {

@@ -108,6 +108,8 @@ What is still to be decided is in section 13.
   - The bar stays open when the tab changes, and looks in the note shown.
 - **FR-57** `Ctrl+D` and `Ctrl+U` move half a screen down and up, as in Helix: the page scrolls and
   the caret goes with it. With a selection, it is dropped.
+- **FR-63** The page follows the caret: a key that moves it, or types, scrolls as far as it takes to
+  show it, also in a table's cell. On the first line, the page goes all the way up.
 - **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (images,
   raw HTML and so on) is shown as plain text and is written back unchanged. Opening a
   note and saving it with no edits leaves the file identical, byte for byte.

@@ -685,11 +685,5 @@ export function drawnTables(context) {
         syncTables(view, drawnIn(view).focus);
       }
     }),
-    // What is to come into sight is the caret in the cell, not the whole table.
-    EditorView.scrollHandler.of((view, range) => {
-      const open = range.empty && openIn(view);
-      open?.inner?.dispatch({ scrollIntoView: true });
-      return Boolean(open);
-    }),
   ];
 }

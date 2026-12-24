@@ -466,7 +466,7 @@ export class Editor {
       effects: EditorView.scrollIntoView(range, { yMargin: MATCH_MARGIN }),
       userEvent: "select.search",
     });
-    this.page.chaseCaret();
+    this.page.chaseCaret(MATCH_MARGIN);
   }
 
   get matchCount() {

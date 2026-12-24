@@ -5,6 +5,7 @@ import {
   MIN_THUMB,
   STEP,
   scrollKeyDelta,
+  scrollToShow,
   thumb,
   topFromThumb,
   wheelPixels,
@@ -14,6 +15,22 @@ test("the wheel, in each unit", () => {
   assert.equal(wheelPixels({ deltaY: 60, deltaMode: 0 }, 500), 60);
   assert.equal(wheelPixels({ deltaY: -2, deltaMode: 1 }, 500), -2 * STEP);
   assert.equal(wheelPixels({ deltaY: 1, deltaMode: 2 }, 500), 500);
+});
+
+test("a box scrolls only as far as it takes to show something", () => {
+  const show = (top, scroll) =>
+    scrollToShow({ top, bottom: top + 20 }, { scroll, height: 100, margin: 5, start: 40 });
+  assert.equal(show(200, 150), 150, "it shows already");
+  assert.equal(show(200, 195), 195, "just under the top");
+  assert.equal(show(200, 196), 195);
+  assert.equal(show(200, 500), 195);
+  assert.equal(show(200, 125), 125, "just over the bottom");
+  assert.equal(show(200, 124), 125);
+  assert.equal(show(200, 0), 125);
+  assert.equal(show(40, 30), 0, "the first line, with the room over it");
+  assert.equal(show(41, 60), 36);
+  const tall = { scroll: 60, height: 100, margin: 80, start: 40 };
+  assert.equal(scrollToShow({ top: 50, bottom: 70 }, tall), 0, "never over the top");
 });
 
 test("a turn of the wheel slows down until it is there", () => {
