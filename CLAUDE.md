@@ -175,6 +175,9 @@ Every change a user would notice gets a line under `## Unreleased` in `CHANGELOG
 same commit, written for the user, not about the code. A release is made only when the user
 asks for it. The version is then set in `Cargo.toml` and on the website, with the binary's size
 measured again (`docs/index.html`: the top, the structured data and the figures; `docs/i18n/`).
+`## Unreleased` becomes `## X.Y.Z — YYYY-MM-DD`, the commit is `chore(release): X.Y.Z`, and the tag,
+annotated, is `vX.Y.Z`. Pushing the tag publishes the release with that section as its text and no
+binaries (`.github/workflows/release.yml`, NFR-09).
 
 ## Progress
 

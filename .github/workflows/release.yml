@@ -1,0 +1,69 @@
+# Publishes a release on GitHub (NFR-09) when a version tag, v1.2.3, is
+# pushed: only its text, that version's section of CHANGELOG.md. It has no
+# binaries, since Notebook is built where it is installed (install.sh).
+# Adapted from csview.
+name: release
+
+on:
+  push:
+    # Final versions only: a prerelease such as v1.2.0-rc.1 is never
+    # published as the latest by accident.
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The tag names the release and Cargo.toml names the app: the two agree.
+      - name: Check the version against the tag
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::the tag is ${GITHUB_REF_NAME} but Cargo.toml says ${version}"
+            exit 1
+          fi
+
+      # From the version's `## X.Y.Z` heading to the next `## `. GitHub shows
+      # every line break of a release's text, so each item and paragraph,
+      # wrapped in the changelog, becomes one line. A tag with no section is
+      # refused.
+      - name: Take the notes from the changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v version="${version}" '
+            function flush() { if (text != "") print text; text = "" }
+            /^## / { if (inside) exit; if ($2 == version) { inside = 1; next } }
+            !inside { next }
+            /^[[:space:]]*$/ { flush(); print ""; next }
+            /^[[:space:]]*- / { flush(); text = $0; next }
+            { sub(/^[[:space:]]+/, ""); text = text == "" ? $0 : text " " $0 }
+            END { flush() }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for ${version}"
+            exit 1
+          fi
+          cat notes.md
+
+      # A run started again for the same tag updates the text.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --notes-file notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              --verify-tag \
+              --latest \
+              --title "Notebook ${GITHUB_REF_NAME#v}" \
+              --notes-file notes.md
+          fi

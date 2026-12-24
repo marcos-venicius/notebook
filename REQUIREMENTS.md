@@ -42,6 +42,11 @@ What is still to be decided is in section 14.
   built once, pinned to a version and kept in the repository with its license and the commands
   that made it, as `mark` does with mermaid, so building Notebook needs no npm. It runs under
   NFR-06: no `eval` and no network.
+- **NFR-09** **Releases.** Versions follow Semantic Versioning, written in `Cargo.toml` and on the
+  website. A release renames `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z — YYYY-MM-DD` and is
+  tagged `vX.Y.Z`. Pushing the tag publishes it on GitHub, marked as the latest, with that section as
+  its text and no binaries: Notebook is built by `install.sh`. A tag that is not the version in
+  `Cargo.toml`, or that has no section, publishes nothing.
 
 ## 3. The editor
 
