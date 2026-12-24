@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { menuOf, placed } from "./menu.js";
+import { alignMenuOf, besideLine, menuOf, placed, tableMenuOf } from "./menu.js";
 
 const t = (key) => key;
 const offered = (entry) =>
@@ -34,4 +34,36 @@ test("a menu stays in the window", () => {
   assert.equal(placed(50, 50, 100), 50);
   assert.equal(placed(51, 50, 100), 1);
   assert.equal(placed(30, 90, 100), 0);
+});
+
+test("on a cell of a table", () => {
+  const all = tableMenuOf(t).map((group) => group.map(({ label, action }) => `${label} ${action}`));
+  assert.deepEqual(all, [
+    [
+      "table.row_above row_above",
+      "table.row_below row_below",
+      "table.column_left column_left",
+      "table.column_right column_right",
+    ],
+    ["table.align align"],
+    ["table.delete_row delete_row", "table.delete_column delete_column"],
+  ]);
+  assert.ok(tableMenuOf(t).every((group) => group.every(({ keys }) => keys === "")));
+});
+
+test("the sides of a column, with its own marked", () => {
+  const sides = (side) =>
+    alignMenuOf(t, side).map((group) =>
+      group.map(({ label, action, keys }) => `${label} ${action} ${keys}`),
+    );
+  assert.deepEqual(sides("center"), [
+    ["table.left left ", "table.center center ✓", "table.right right "],
+  ]);
+});
+
+test("the menu of blocks goes under the line, or over it", () => {
+  const line = { top: 40, bottom: 60 };
+  assert.equal(besideLine(line, 34, 100), 66);
+  assert.equal(besideLine(line, 35, 100), 0);
+  assert.equal(besideLine(line, 30, 90), 4);
 });

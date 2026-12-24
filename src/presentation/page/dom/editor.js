@@ -1,12 +1,14 @@
-// The editor: the only module that draws with the library (NFR-08). The rules
-// are in lib/; here they meet the screen, the keyboard and the mouse.
+// The editor: with table.js and blocks.js, the only modules that draw with the
+// library (NFR-08). The rules are in lib/; here they meet the screen, the
+// keyboard and the mouse.
 
 import { linkAt, typed } from "../lib/format.js";
-import { KEYS } from "../lib/keys.js";
+import { FORMATS, KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
 import { noteLanguage } from "../lib/note.js";
 import { replacement } from "../lib/replace.js";
+import { endDraft, eraseBeside, tableAt, tableRules, tables } from "../lib/table.js";
 import {
   Decoration,
   deleteMarkupBackward,
@@ -24,6 +26,8 @@ import {
   ViewPlugin,
   WidgetType,
 } from "../vendor/codemirror.js";
+import { blockMenu } from "./blocks.js";
+import { drawnTables, enterTable, goToRow, hasFocus, syncTables } from "./table.js";
 
 /** A bullet, a checkbox or a divider, in place of its mark. */
 class Sign extends WidgetType {
@@ -119,7 +123,7 @@ const caretBounds = EditorState.transactionFilter.of((transaction) => {
   return to === head ? transaction : [transaction, { selection: { anchor: to } }];
 });
 
-const ownKeys = KEYS.map(({ key, change, pass = false }) => ({
+const bound = ({ key, change, pass = false }) => ({
   key,
   run(view) {
     const spec = change(view.state);
@@ -129,32 +133,63 @@ const ownKeys = KEYS.map(({ key, change, pass = false }) => ({
     // A key of ours does nothing else, unless it is one that types.
     return Boolean(spec) || !pass;
   },
-}));
+});
 
-/** What any note is drawn with, to be written or only read. */
+/** What any text is drawn with: a note, to be written or only read, or a table's cell. */
 const drawing = (styleNonce) => [
   // Any `\r` in the text stays there (FR-12).
   EditorState.lineSeparator.of("\n"),
   EditorView.lineWrapping,
   EditorView.cspNonce.of(styleNonce),
-  noteLanguage,
   look,
 ];
+
+/** Ctrl+click on a link opens it (FR-08). */
+const links = (openLink) =>
+  EditorView.domEventHandlers({
+    mousedown(event, view) {
+      const pos = event.ctrlKey && event.button === 0 ? view.posAtCoords(event) : null;
+      const address = pos === null ? null : linkAt(view.state, pos);
+      if (address === null) {
+        return false;
+      }
+      event.preventDefault();
+      openLink(address);
+      return true;
+    },
+  });
 
 /** Moves the page and the caret half a screen, together (FR-57). */
 function halfScreen(forward) {
   return (view) => {
-    const distance = view.scrollDOM.clientHeight / 2;
+    const distance = (forward ? 1 : -1) * (view.scrollDOM.clientHeight / 2);
     const { main } = view.state.selection;
-    const { head } = view.moveVertically(main, forward, distance);
-    view.dispatch({ selection: { anchor: head }, userEvent: "select" });
-    view.scrollDOM.scrollTop += forward ? distance : -distance;
+    const cell = document.activeElement.closest(".open");
+    // A caret out of sight has no place on screen: the page counts instead.
+    const from = cell ? null : view.coordsAtPos(main.head);
+    const { left, top } = from ?? (cell ?? view.contentDOM.parentElement).getBoundingClientRect();
+    const y = top + distance + 1;
+    const head = tableAt(view.state, main.head)
+      ? view.posAtCoords({ x: left, y }, false)
+      : view.moveVertically(main, forward, Math.abs(distance)).head;
+    const { scrollTop } = view.scrollDOM;
+    view.scrollDOM.scrollTop += distance;
+    if (!goToRow(view, left, y - (view.scrollDOM.scrollTop - scrollTop))) {
+      view.dispatch({ selection: { anchor: head }, userEvent: "select" });
+    }
     return true;
   };
 }
 
 const keys = [
-  ...ownKeys,
+  { key: "ArrowDown", run: (view) => enterTable(view, true) },
+  { key: "ArrowUp", run: (view) => enterTable(view, false) },
+  ...[
+    { key: "Enter", change: endDraft, pass: true },
+    { key: "Backspace", change: (state) => eraseBeside(state, false), pass: true },
+    { key: "Delete", change: (state) => eraseBeside(state, true), pass: true },
+    ...KEYS,
+  ].map(bound),
   { key: "Mod-d", run: halfScreen(true) },
   { key: "Mod-u", run: halfScreen(false) },
   { key: "Mod-z", run: undo, shift: redo },
@@ -175,16 +210,34 @@ export class Editor {
   /**
    * @param {HTMLElement} parent where it goes
    * @param {{ label: string, styleNonce: string, openLink: (address: string) => void,
-   *   onModified: (id: number, modified: boolean) => void }} options
+   *   onModified: (id: number, modified: boolean) => void, t: (key: string) => string,
+   *   menu: import("./menu.js").Menu, blockNames: Record<string, string[]> }} options
    *   `styleNonce` lets the library's own styles in, under the page's policy;
    *   `onModified` is told when a note gets unsaved changes, or has none left
    */
-  constructor(parent, { label, styleNonce, openLink, onModified }) {
+  constructor(parent, { label, styleNonce, openLink, onModified, t, menu, blockNames }) {
     this.onModified = onModified;
     this.notes = new Map();
     this.shown = null;
+    const drawn = drawing(styleNonce);
     this.extensions = [
-      drawing(styleNonce),
+      noteLanguage,
+      drawn,
+      tableRules,
+      drawnTables({
+        t,
+        menu,
+        openLink,
+        extensions: [
+          drawn,
+          drawSelection(),
+          links(openLink),
+          Prec.high(keymap.of(FORMATS.map(bound))),
+          keymap.of(standardKeymap),
+        ],
+        keys: { "Mod-d": halfScreen(true), "Mod-u": halfScreen(false) },
+      }),
+      blockMenu(t, blockNames),
       history(),
       drawSelection(),
       EditorView.contentAttributes.of({ "aria-label": label }),
@@ -199,18 +252,7 @@ export class Editor {
         }
         return Boolean(change);
       }),
-      EditorView.domEventHandlers({
-        mousedown(event, view) {
-          const pos = event.ctrlKey && event.button === 0 ? view.posAtCoords(event) : null;
-          const address = pos === null ? null : linkAt(view.state, pos);
-          if (address === null) {
-            return false;
-          }
-          event.preventDefault();
-          openLink(address);
-          return true;
-        },
-      }),
+      links(openLink),
       EditorView.updateListener.of(({ docChanged, state }) => {
         const note = this.notes.get(this.shown);
         if (note) {
@@ -226,7 +268,14 @@ export class Editor {
   }
 
   focus() {
-    this.view.focus();
+    syncTables(this.view, true);
+  }
+
+  /** Puts `state` on screen, with the focus where it was. */
+  setState(state) {
+    const focus = hasFocus(this.view);
+    this.view.setState(state);
+    syncTables(this.view, focus);
   }
 
   /** A note holding `text`, with nothing to undo. */
@@ -239,7 +288,7 @@ export class Editor {
     const state = this.stateOf(text);
     this.notes.set(id, { state, scroll: null, saved: state.doc, sent: [], modified: false });
     if (id === this.shown) {
-      this.view.setState(state);
+      this.setState(state);
     }
   }
 
@@ -263,7 +312,7 @@ export class Editor {
     }
     const { state, scroll } = this.notes.get(id);
     this.shown = id;
-    this.view.setState(state);
+    this.setState(state);
     if (scroll) {
       this.view.dispatch({ effects: scroll });
     }
@@ -351,7 +400,10 @@ export class Preview {
    */
   constructor(parent, styleNonce) {
     this.extensions = [
+      noteLanguage,
       drawing(styleNonce),
+      tables,
+      drawnTables(null),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
     ];

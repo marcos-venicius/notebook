@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { KEYS } from "./keys.js";
+import { FORMATS, KEYS } from "./keys.js";
 import { after } from "./support.test.js";
 
 test("what each key does", () => {
@@ -29,5 +29,12 @@ test("only Enter goes on to type when it means nothing here", () => {
   assert.deepEqual(
     KEYS.filter(({ pass }) => pass).map(({ key }) => key),
     ["Enter"],
+  );
+});
+
+test("the formats are the keys that work in a table's cell", () => {
+  assert.deepEqual(
+    FORMATS.map(({ key }) => key),
+    ["Mod-b", "Mod-i", "Alt-u", "Mod-k"],
   );
 });

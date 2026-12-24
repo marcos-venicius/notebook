@@ -89,21 +89,45 @@ What is still to be decided is in section 13.
 
 - **FR-13** Typing `/` at the start of an empty paragraph opens a menu of blocks: heading,
   list, numbered list, task list, table, quote, divider and link. Each entry shows the
-  Markdown that does the same.
+  Markdown that does the same. Any empty line of the note will do, but not one inside a quote, a
+  list or code, where a `/` is only a `/`.
 - **FR-14** Typing narrows the list, `↑` and `↓` move, `Enter` or a click inserts and `Esc`
   closes, leaving the text typed. Names work in both languages whatever the interface's:
-  `/table` and `/tabela` are the same.
+  `/table` and `/tabela` are the same. A block is found by the start of any word of its name. While
+  nothing matches, the menu is out of sight and the keys are the note's.
 
 ## 5. Tables
 
-- **FR-15** `/table` inserts a table with a header and places the caret in its first cell.
-- **FR-16** `Tab` and `Shift+Tab` go to the next and previous cell. `Tab` in the last cell adds
-  a row.
+- **FR-15** `/table` inserts a table with a header, one row and two columns, all empty, and places
+  the caret in its first cell.
+  - A cell holds text with the inline formats of FR-02, whose marks show as in FR-04, and the keys
+    of FR-06 work in it. A long text wraps, and a table is never wider than the page.
+  - Typing the Markdown of a table makes one too: it shows formatted once the caret leaves it, or
+    with `Enter` at its end, which starts a new row. A pasted one shows when the caret leaves it.
+  - A table inside a quote or a list shows as the text it is.
+- **FR-16** `Tab` and `Shift+Tab` go to the next and previous cell and select its text. `Tab` in
+  the last cell adds a row.
+  - `Enter` goes to the cell below and, in the last row, leaves the table; so does `Esc` from any
+    cell. The arrows go from cell to cell at the ends of the text, and into and out of the table.
+  - Leaving a table that ends the note, or going up from one that starts it, makes an empty line
+    there.
+  - `Ctrl+A` selects the cell's text and, pressed again, the note. A selection with the mouse stays
+    in one cell; one that starts outside takes whole tables.
+  - `Backspace` at the start of the text after a table, and `Delete` at the end of the text before
+    it, go to the table and erase nothing. Text typed right under a table stays out of it: an
+    empty line goes between the two.
 - **FR-17** With the pointer over a table, or the caret in it, a `+` on its right edge adds a
-  column and one below it adds a row.
+  column and one below it adds a row, at the end of the table.
 - **FR-18** A right click on a cell offers: row above, row below, column to the left, column to
-  the right, align column, delete row and delete column.
-- **FR-19** Tables are written in the file as Markdown pipe tables.
+  the right, align column, delete row and delete column. `Shift+F10` or the menu key opens the same
+  menu from the keyboard.
+  - "Align column" then offers left, center and right, with the current one marked.
+  - The first row is always the header: with it deleted, or with a row added above it, the row now
+    first is the header. Deleting the only row or the only column deletes the table.
+- **FR-19** Tables are written in the file as Markdown pipe tables. An edit changes only the cells
+  it is about: the spacing of the others stays as it was. A `|` typed in a cell is written `\|`.
+  - A row of the file with more cells than the header shows them all, and one with fewer shows
+    empty ones, which are written once the caret goes into them.
 
 ## 6. Notes and folders
 
@@ -277,28 +301,29 @@ They work as in `csview`:
 
 ### Shortcuts
 
-| Shortcut                              | Action                          |
-| ------------------------------------- | ------------------------------- |
-| `Ctrl+N`                              | New note                        |
-| `Ctrl+Space`                          | Open a note                     |
-| `Ctrl+Shift+E`                        | Note manager                    |
-| `Ctrl+S`                              | Save                            |
-| `Ctrl+T` / `Ctrl+W`                   | New tab / close tab             |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab             |
-| `Ctrl+B` / `Ctrl+I` / `Alt+U`         | Bold / italic / underline       |
-| `Ctrl+K`                              | Link                            |
-| `/`                                   | Insert a block                  |
-| `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo                     |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V`        | Copy / cut / paste              |
-| `Ctrl+A`                              | Select all                      |
-| `Ctrl+D` / `Ctrl+U`                   | Half a screen down / up         |
-| `Ctrl+F`                              | Find in the note                |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+0`        | Zoom in / out / back to 100%    |
-| `Ctrl+,`                              | Settings                        |
-| `F1`                                  | Help                            |
-| `j` / `k` or `↓` / `↑`                | In the manager: down / up       |
-| `Enter`                               | In the manager: open            |
-| `↓` / `↑` and `Enter`                 | In "Open a note": choose / open |
+| Shortcut                              | Action                           |
+| ------------------------------------- | -------------------------------- |
+| `Ctrl+N`                              | New note                         |
+| `Ctrl+Space`                          | Open a note                      |
+| `Ctrl+Shift+E`                        | Note manager                     |
+| `Ctrl+S`                              | Save                             |
+| `Ctrl+T` / `Ctrl+W`                   | New tab / close tab              |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab              |
+| `Ctrl+B` / `Ctrl+I` / `Alt+U`         | Bold / italic / underline        |
+| `Ctrl+K`                              | Link                             |
+| `/`                                   | Insert a block                   |
+| `Tab` / `Shift+Tab`                   | In a table: next / previous cell |
+| `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` | Undo / redo                      |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V`        | Copy / cut / paste               |
+| `Ctrl+A`                              | Select all                       |
+| `Ctrl+D` / `Ctrl+U`                   | Half a screen down / up          |
+| `Ctrl+F`                              | Find in the note                 |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0`        | Zoom in / out / back to 100%     |
+| `Ctrl+,`                              | Settings                         |
+| `F1`                                  | Help                             |
+| `j` / `k` or `↓` / `↑`                | In the manager: down / up        |
+| `Enter`                               | In the manager: open             |
+| `↓` / `↑` and `Enter`                 | In "Open a note": choose / open  |
 
 Arrows, `Home`, `End`, `PgUp`, `PgDn`, and the same with `Ctrl` and `Shift`, move and select
 as in any text editor.

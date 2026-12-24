@@ -15,6 +15,8 @@
     <!-- Rust fills in the language, the theme and the interface text before
          serving this page (see protocol.rs). -->
     <script type="application/json" id="strings">{}</script>
+    <!-- The names of the blocks in every language (FR-14), from Rust too. -->
+    <script type="application/json" id="block-names">{}</script>
     <script type="module" src="/dom/app.js"></script>
   </head>
   <body>
@@ -94,6 +96,7 @@
       <p id="welcome-error" role="alert"></p>
     </form>
     <div id="menu" role="menu" hidden></div>
+    <div id="blocks" role="listbox" data-i18n-label="blocks.label" hidden></div>
     <div id="opener" class="modal" hidden>
       <div class="dialog" role="dialog" aria-modal="true" data-i18n-label="opener.label">
         <header>

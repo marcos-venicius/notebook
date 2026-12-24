@@ -15,6 +15,24 @@ export const noteLanguage = new Language(
   commonmarkLanguage.parser.configure([Table, TaskList]),
 );
 
+/** What can be in a table's cell: the same, on one line and with no blocks. */
+export const cellLanguage = new Language(
+  commonmarkLanguage.data,
+  commonmarkLanguage.parser.configure({
+    remove: [
+      "LinkReference",
+      "IndentedCode",
+      "FencedCode",
+      "Blockquote",
+      "HorizontalRule",
+      "BulletList",
+      "OrderedList",
+      "ATXHeading",
+      "HTMLBlock",
+    ],
+  }),
+);
+
 /** How long an edit may wait for the text to be read up to where it is. */
 const PATIENCE = 100;
 

@@ -206,3 +206,23 @@ export function lookOf(state, ranges) {
   }
   return looker.looks;
 }
+
+/**
+ * `state`, all of it text to be read, in pieces that look the same: what is
+ * hidden left out, and the styles of each. For a table's cell, which is drawn
+ * without the library while it is not being edited.
+ *
+ * @returns {{ from: number, to: number, names: string[] }[]}
+ */
+export function piecesOf(state) {
+  const to = state.doc.length;
+  const looks = lookOf(state, [{ from: 0, to }]);
+  const cuts = [...new Set([0, to, ...looks.flatMap((look) => [look.from, look.to])])];
+  cuts.sort((a, b) => a - b);
+  return cuts.slice(1).flatMap((end, index) => {
+    const over = looks.filter((look) => look.from <= cuts[index] && look.to >= end);
+    return over.some(({ kind }) => kind === "hide")
+      ? []
+      : [{ from: cuts[index], to: end, names: over.map(({ name }) => name) }];
+  });
+}

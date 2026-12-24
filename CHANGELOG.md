@@ -9,6 +9,10 @@ this file is the record of how it got there.
 - Write a note and see it formatted as you type: headings, quotes, dividers, bold, italic,
   underline, links, and bulleted, numbered and task lists. The Markdown marks show only where the
   caret is.
+- Type `/` in an empty line to insert a heading, a list, a table and more, by its name in English
+  or Portuguese.
+- Tables: write in the cells, go through them with `Tab`, add rows and columns with the `+` at the
+  table's edges, and right-click a cell to insert, align or delete.
 - Each note is a tab: `Ctrl+N` or `Ctrl+T` opens a new one, `Ctrl+W` closes it, `Ctrl+Tab` and
   `Ctrl+Shift+Tab` go through them, and dragging reorders them.
 - The first run asks where to keep your notes.

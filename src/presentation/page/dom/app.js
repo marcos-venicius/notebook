@@ -41,8 +41,12 @@ let active = null;
 const failures = new Map();
 
 const styleNonce = document.querySelector('meta[name="style-nonce"]').content;
+const menu = new Menu();
 const editor = new Editor($("note"), {
   label: t("note.label"),
+  t,
+  menu,
+  blockNames: JSON.parse($("block-names").textContent),
   styleNonce,
   openLink: (address) => send({ type: "open_link", address }),
   onModified: (id, modified) => send({ type: "modified", id, modified }),
@@ -69,7 +73,6 @@ const openNote = (path) => {
   editor.focus();
 };
 const ask = new Ask();
-const menu = new Menu();
 const manager = new Manager(t, compare, {
   send,
   open: openNote,

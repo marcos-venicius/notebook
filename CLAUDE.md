@@ -254,10 +254,17 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
 - **How the editor is built**: `page/lib/look.js` says how a note looks, `lists.js` and `format.js`
   what each key and click changes, `note.js` reads the syntax tree and `keys.js` ties keys to
   changes. They use the library's state and tree, never its view, so `node --test` covers them.
-  `page/dom/editor.js` is the only module that uses the view. The library itself is
+  `page/dom/editor.js` uses the view, with `table.js` and `blocks.js` beside it, and no other module
+  does. The library itself is
   `page/vendor/codemirror.js`; its README has the commands that make it. The library puts its
   styles in a `<style>` element, which the page's policy lets in by a nonce: a test page with a
   looser policy hides what the real window blocks, so check the real binary too.
+- **How a table is edited**: the note's selection says which cell is open, and nothing else keeps
+  it, so undo, changing tabs and scrolling need no care of their own. `page/lib/table.js` turns the
+  table's text into another text for each change, and `page/dom/table.js` draws it and puts a small
+  editor in the open cell, which writes to the note at every key. An edit of a table is sent with
+  `filter: false`, since the rules that keep a table apart from the text typed beside it would
+  take it for that.
 - **How a note is kept**: the page has the text, `application/notes.rs` what its file last held, and
   `application/desk.rs` the tabs, saving and closing. `presentation/session.rs` turns each message
   of the page into what the window does. The page tells Rust when a note differs from what is on

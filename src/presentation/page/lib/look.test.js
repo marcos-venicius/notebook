@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { EditorState } from "../vendor/codemirror.js";
-import { DEEPEST, lookOf } from "./look.js";
+import { DEEPEST, lookOf, piecesOf } from "./look.js";
+import { cellLanguage } from "./note.js";
 import { note } from "./support.test.js";
 
 /** The look of a note, each part as one line of text. */
@@ -221,4 +222,27 @@ test("only what is on screen is looked at", () => {
     ]).length,
     6,
   );
+});
+
+test("a cell's text comes in pieces that look the same", () => {
+  const pieces = (doc) => {
+    const extensions = [cellLanguage, EditorState.readOnly.of(true)];
+    return piecesOf(EditorState.create({ doc, extensions })).map(
+      ({ from, to, names }) => `${from} ${doc.slice(from, to)} ${names.join("+")}`,
+    );
+  };
+  assert.deepEqual(pieces(""), []);
+  assert.deepEqual(pieces("a"), ["0 a "]);
+  assert.deepEqual(pieces("a **b *c* d**"), [
+    "0 a  ",
+    "4 b  strong",
+    "7 c strong+emphasis",
+    "9  d strong",
+  ]);
+  assert.deepEqual(pieces("<u>*a*</u>[b](c)"), ["4 a emphasis+underline", "11 b link"]);
+  const quote = note("> *a* b\n|", [EditorState.readOnly.of(true)]);
+  assert.deepEqual(piecesOf(quote), [
+    { from: 3, to: 4, names: ["emphasis"] },
+    { from: 5, to: 8, names: [] },
+  ]);
 });

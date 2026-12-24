@@ -2,10 +2,11 @@
 //! binary. Nothing is read from disk and nothing else is reachable.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 
-use super::i18n;
+use super::i18n::{self, Strings};
 use crate::application::settings::{Language, Theme};
 
 /// The scheme the webview loads the page from.
@@ -28,6 +29,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/app.js", JS, include_bytes!("page/dom/app.js")),
     ("/dom/ask.js", JS, include_bytes!("page/dom/ask.js")),
     ("/dom/bar.js", JS, include_bytes!("page/dom/bar.js")),
+    ("/dom/blocks.js", JS, include_bytes!("page/dom/blocks.js")),
     ("/dom/closing.js", JS, include_bytes!("page/dom/closing.js")),
     ("/dom/editor.js", JS, include_bytes!("page/dom/editor.js")),
     ("/dom/manager.js", JS, include_bytes!("page/dom/manager.js")),
@@ -35,6 +37,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/menu.js", JS, include_bytes!("page/dom/menu.js")),
     ("/dom/modal.js", JS, include_bytes!("page/dom/modal.js")),
     ("/dom/opener.js", JS, include_bytes!("page/dom/opener.js")),
+    ("/dom/table.js", JS, include_bytes!("page/dom/table.js")),
     ("/dom/tabs.js", JS, include_bytes!("page/dom/tabs.js")),
     ("/dom/welcome.js", JS, include_bytes!("page/dom/welcome.js")),
     (
@@ -78,6 +81,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("page/fonts/literata-latin.woff2"),
     ),
     ("/lib/bar.js", JS, include_bytes!("page/lib/bar.js")),
+    ("/lib/blocks.js", JS, include_bytes!("page/lib/blocks.js")),
     ("/lib/closing.js", JS, include_bytes!("page/lib/closing.js")),
     ("/lib/format.js", JS, include_bytes!("page/lib/format.js")),
     ("/lib/i18n.js", JS, include_bytes!("page/lib/i18n.js")),
@@ -98,6 +102,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("page/lib/shortcuts.js"),
     ),
+    ("/lib/table.js", JS, include_bytes!("page/lib/table.js")),
     ("/lib/tabs.js", JS, include_bytes!("page/lib/tabs.js")),
     ("/lib/tree.js", JS, include_bytes!("page/lib/tree.js")),
     ("/style.css", CSS, include_bytes!("page/style.css")),
@@ -159,6 +164,23 @@ pub fn shell(language: Language, theme: Theme, nonce: &str) -> String {
             &format!("id=\"strings\">{}<", script_safe(i18n::source(language))),
             1,
         )
+        .replacen(
+            "id=\"block-names\">{}<",
+            &format!("id=\"block-names\">{}<", script_safe(&block_names())),
+            1,
+        )
+}
+
+/// The names of each block in every language, as JSON: whichever the
+/// interface's, a block is found by any of them (FR-14).
+fn block_names() -> String {
+    let languages = [Language::EnUs, Language::PtBr].map(Strings::new);
+    let names: BTreeMap<&str, Vec<&str>> = languages[0]
+        .keys()
+        .filter_map(|key| Some((key, key.strip_prefix("blocks.")?)))
+        .map(|(key, block)| (block, languages.iter().map(|one| one.text(key)).collect()))
+        .collect();
+    serde_json::json!(names).to_string()
 }
 
 /// JSON that cannot end the `<script>` element holding it: every `<` is
@@ -197,7 +219,12 @@ mod tests {
     use super::*;
 
     fn strings(page: &str) -> serde_json::Value {
-        let start = "id=\"strings\">";
+        json(page, "strings")
+    }
+
+    /// The JSON in the script called `id`.
+    fn json(page: &str, id: &str) -> serde_json::Value {
+        let start = &format!("id=\"{id}\">");
         let from = page.find(start).unwrap() + start.len();
         let to = from + page[from..].find("</script>").unwrap();
         serde_json::from_str(&page[from..to]).unwrap()
@@ -227,6 +254,15 @@ mod tests {
         let page = shell(Language::PtBr, Theme::SerenoDark, "abc");
         assert!(page.contains("<html lang=\"pt-BR\" data-theme=\"sereno-dark\">"));
         assert_eq!(strings(&page)["note.untitled"], "Sem título");
+    }
+
+    #[test]
+    fn the_shell_carries_the_blocks_names_in_every_language() {
+        let names = json(&shell(Language::EnUs, Theme::System, "abc"), "block-names");
+        assert_eq!(names["table"], serde_json::json!(["Table", "Tabela"]));
+        assert_eq!(names["quote"], serde_json::json!(["Quote", "Citação"]));
+        assert!(names.get("untitled").is_none());
+        assert!(names.get("note.untitled").is_none());
     }
 
     #[test]
