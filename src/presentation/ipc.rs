@@ -68,6 +68,18 @@ pub enum Message {
         /// Its path.
         path: String,
     },
+    /// Lock a note, or take its lock away (FR-70).
+    Lock {
+        /// Its path.
+        path: String,
+        /// Whether it is to be locked.
+        locked: bool,
+    },
+    /// Show the locked note of a tab until the tab closes (FR-70).
+    Reveal {
+        /// The tab.
+        id: u64,
+    },
     /// Open a new note in a new tab.
     NewTab,
     /// Show a tab.
@@ -314,6 +326,8 @@ pub struct EntryView {
     pub folder: bool,
     /// Whether it is a folder with something in it that does not show.
     pub others: bool,
+    /// Whether it is a note that is locked (FR-70).
+    pub locked: bool,
 }
 
 /// A tab, as the strip shows it.
@@ -331,6 +345,10 @@ pub struct TabView {
     pub folder: String,
     /// Whether it has unsaved changes.
     pub modified: bool,
+    /// Whether the note is locked (FR-70).
+    pub locked: bool,
+    /// Whether it is locked and not to be shown yet.
+    pub hidden: bool,
     /// What there is to tell of its file: "changed" or "gone" (FR-34).
     pub notice: Option<&'static str>,
 }

@@ -2,7 +2,9 @@
 // clicks, the middle button and drags into messages. The decisions are in
 // ../lib/tabs.js.
 
+import { tabMenuOf } from "../lib/menu.js";
 import { cycle, landing } from "../lib/tabs.js";
+import { LOCK } from "./icons.js";
 
 /** How far a press may wobble and still be a click, in pixels. */
 const DRAG_SLACK = 5;
@@ -14,11 +16,15 @@ export class TabStrip {
    * @param {HTMLElement} strip
    * @param {(key: string) => string} t
    * @param {(message: object) => void} send message to Rust
+   * @param {import("./menu.js").Menu} menu
+   * @param {(tab: { path: string | null, locked: boolean }) => void} lock
    */
-  constructor(strip, t, send) {
+  constructor(strip, t, send, menu, lock) {
     this.strip = strip;
     this.t = t;
     this.send = send;
+    this.menu = menu;
+    this.lock = lock;
     this.list = [];
     this.active = 0;
     this.drag = null;
@@ -37,7 +43,7 @@ export class TabStrip {
         node.className = "tab";
         node.role = "tab";
         node.ariaSelected = String(tab.id === active);
-        node.title = tab.name;
+        node.title = tab.locked ? `${tab.name} (${this.t("private.name")})` : tab.name;
         const name = document.createElement("span");
         name.className = "tab-name";
         name.textContent = tab.name;
@@ -47,6 +53,9 @@ export class TabStrip {
         button.title = tab.modified ? `${close} (${this.t("tabs.modified")})` : close;
         button.ariaLabel = button.title;
         node.append(name, button);
+        if (tab.locked) {
+          node.insertAdjacentHTML("afterbegin", LOCK);
+        }
         return node;
       }),
     );
@@ -76,6 +85,14 @@ export class TabStrip {
       }
       const type = event.target.closest(".tab-close") ? "close_tab" : "select_tab";
       this.send({ type, id: this.list[index].id });
+    });
+    strip.addEventListener("contextmenu", (event) => {
+      const tab = this.list[this.at(event)];
+      // A note with no file in the notes folder cannot be locked (FR-70).
+      if (tab?.path) {
+        const at = { x: event.clientX, y: event.clientY };
+        this.menu.show(tabMenuOf(this.t, tab), at, () => this.lock(tab));
+      }
     });
     strip.addEventListener("auxclick", (event) => {
       const index = this.at(event);

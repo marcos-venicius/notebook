@@ -80,10 +80,12 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
         let settled = kept.folder.is_some_and(|folder| desk.return_to(folder));
         let language = kept.language.unwrap_or(language);
         desk.call_new(Strings::new(language).text("note.untitled").to_owned());
+        let state = memory.load();
+        desk.keep_locked(state.locked.clone());
         Self {
             desk,
             settings,
-            state: memory.load(),
+            state,
             memory,
             language,
             home,
@@ -189,8 +191,10 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
             })
         };
         let tabs: Vec<KeptTab> = self.desk.tabs().iter().filter_map(kept).collect();
-        if always || tabs != self.state.tabs {
+        let locked = self.desk.locked();
+        if always || tabs != self.state.tabs || *locked != self.state.locked {
             self.state.tabs = tabs;
+            self.state.locked.clone_from(locked);
             self.memory.save(&self.state).ok();
         }
     }
@@ -317,6 +321,12 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
                 }
                 Err(refusal) => vec![refused(refusal)],
             },
+            Message::Lock { path, locked } => {
+                if let Some(place) = within(self.desk.folder(), &path) {
+                    self.desk.set_locked(place, locked);
+                }
+                vec![self.whole_tree(), self.tabs()]
+            }
             message => self.act_on_tabs(message),
         }
     }
@@ -331,6 +341,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
             Message::Modified { id, modified } => {
                 if let Some(note) = self.desk.tabs_mut().get_mut(id) {
                     note.modified = modified;
+                }
+            }
+            Message::Reveal { id } => {
+                if let Some(note) = self.desk.tabs_mut().get_mut(id) {
+                    note.revealed = true;
                 }
             }
             Message::Save { id, text } => {
@@ -500,6 +515,8 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
                 name: name.to_owned(),
                 folder: entry.folder,
                 others: entry.others,
+                locked: within(self.desk.folder(), &entry.path)
+                    .is_some_and(|place| self.desk.locked().contains(&place)),
             }
         };
         Effect::Tell(Reply::Tree {
@@ -548,23 +565,26 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
 
     fn tabs(&self) -> Effect {
         let tabs = self.desk.tabs();
+        let view = |tab: &Tab<OpenNote>| {
+            let note = &tab.content;
+            let locked = self.desk.is_locked(note);
+            TabView {
+                id: tab.id(),
+                name: self.desk.name_of(note),
+                path: note.path().and_then(|path| self.way_to(path)),
+                folder: note
+                    .path()
+                    .map(|path| self.folder_of(path))
+                    .unwrap_or_default(),
+                modified: note.modified,
+                locked,
+                hidden: locked && !note.revealed,
+                notice: note.notice(),
+            }
+        };
         Effect::Tell(Reply::Tabs {
             active: tabs.active().id(),
-            tabs: tabs
-                .iter()
-                .map(|tab| TabView {
-                    id: tab.id(),
-                    name: self.desk.name_of(&tab.content),
-                    path: tab.content.path().and_then(|path| self.way_to(path)),
-                    folder: tab
-                        .content
-                        .path()
-                        .map(|path| self.folder_of(path))
-                        .unwrap_or_default(),
-                    modified: tab.content.modified,
-                    notice: tab.content.notice(),
-                })
-                .collect(),
+            tabs: tabs.iter().map(view).collect(),
         })
     }
 
@@ -655,6 +675,7 @@ mod tests {
                 name: name.trim_end_matches(".md").to_owned(),
                 folder,
                 others: false,
+                locked: false,
             }
         };
         Effect::Tell(Reply::Tree {
@@ -717,6 +738,8 @@ mod tests {
                     .map_or("", |(folder, _)| folder)
                     .to_owned(),
                 modified,
+                locked: false,
+                hidden: false,
                 notice,
             }
         };
@@ -1069,6 +1092,7 @@ mod tests {
         let state = State {
             window: Some(window),
             wide: true,
+            locked: BTreeSet::new(),
             manager: manager.clone(),
             tabs: vec![
                 kept("/notes/b.md", false, view(1)),
@@ -1147,6 +1171,7 @@ mod tests {
             State {
                 window: Some(window),
                 wide: true,
+                locked: BTreeSet::new(),
                 manager,
                 tabs: vec![kept(PATH, false, view(4))],
             }
@@ -1501,5 +1526,78 @@ mod tests {
                 on_disk(1, None)
             ]
         );
+    }
+
+    fn lock(path: &str, locked: bool) -> Message {
+        Message::Lock {
+            path: path.to_owned(),
+            locked,
+        }
+    }
+
+    /// The paths locked in the tree told, and the tabs with a lock, each with
+    /// a `*` when its note is hidden.
+    fn locks(effects: &[Effect]) -> (Vec<&str>, Vec<String>) {
+        let mut found = (Vec::new(), Vec::new());
+        for effect in effects {
+            match effect {
+                Effect::Tell(Reply::Tree { entries, .. }) => {
+                    let locked = entries.iter().filter(|entry| entry.locked);
+                    found.0.extend(locked.map(|entry| entry.path.as_str()));
+                }
+                Effect::Tell(Reply::Tabs { tabs, .. }) => {
+                    for tab in tabs.iter().filter(|tab| tab.locked || tab.hidden) {
+                        let star = if tab.hidden { "*" } else { "" };
+                        found.1.push(tab.name.clone() + star);
+                    }
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_locked_note_is_hidden_until_asked_for() {
+        let store = Memory::default();
+        store.put("/notes/a.md", b"a");
+        store.put("/notes/b.md", b"b");
+        let mut session = session(&store);
+        session.receive(Message::Ready);
+        session.receive(open("a.md"));
+        let effects = session.receive(lock("a.md", true));
+        assert_eq!(locks(&effects), (vec!["a.md"], vec!["a*".to_owned()]));
+        let effects = session.receive(Message::Reveal { id: 1 });
+        assert_eq!(locks(&effects).1, ["a"]);
+        let effects = session.receive(open("b.md"));
+        assert_eq!(locks(&effects).1, ["a"], "still shown from another tab");
+        session.receive(Message::CloseTab { id: 1 });
+        let effects = session.receive(open("a.md"));
+        assert_eq!(locks(&effects).1, ["a*"], "hidden in a new tab");
+        let effects = session.receive(lock("a.md", false));
+        assert_eq!(locks(&effects), (vec![], vec![]));
+        let effects = session.receive(lock("../a.md", true));
+        assert_eq!(locks(&effects), (vec![], vec![]), "outside the folder");
+    }
+
+    #[test]
+    fn locks_are_there_the_next_time() {
+        let store = Memory::default();
+        store.put("/notes/a.md", b"a");
+        store.create_folder_at("/notes");
+        let mut session = session(&store);
+        session.receive(Message::Ready);
+        session.receive(lock("a.md", true));
+        let state = session.memory.load();
+        assert_eq!(state.locked, BTreeSet::from(["/notes/a.md".into()]));
+        let settings = Settings {
+            folder: Some("/notes".into()),
+            ..Settings::default()
+        };
+        let mut session = session_with(&store, settings, state);
+        let effects = session.receive(Message::Ready);
+        assert_eq!(locks(&effects).0, ["a.md"]);
+        session.receive(lock("a.md", false));
+        assert_eq!(session.memory.load().locked, BTreeSet::new());
     }
 }

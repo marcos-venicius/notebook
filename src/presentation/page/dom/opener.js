@@ -2,6 +2,7 @@
 // found, and in what order, is in ../lib/search.js.
 
 import { ranked } from "../lib/search.js";
+import { LOCK } from "./icons.js";
 import { writeName } from "./marked.js";
 import { Modal } from "./modal.js";
 
@@ -84,6 +85,9 @@ export class Opener extends Modal {
         folder.className = "hint";
         folder.textContent = note.path.split("/").slice(0, -1).join(" / ");
         row.append(name, folder);
+        if (note.locked) {
+          name.insertAdjacentHTML("afterend", LOCK);
+        }
         return row;
       }),
     );
@@ -104,7 +108,12 @@ export class Opener extends Modal {
     });
     rows[at]?.scrollIntoView({ block: "nearest" });
     $("opener-search").setAttribute("aria-activedescendant", rows[at]?.id ?? "");
-    if (this.found[at]) {
+    const isPrivate = Boolean(this.found[at]?.locked);
+    $("opener-private").hidden = !isPrivate;
+    if (isPrivate) {
+      $("opener-unread").hidden = true;
+      this.actions.show("");
+    } else if (this.found[at]) {
       this.actions.preview(this.found[at].path);
     } else {
       this.actions.show("");
@@ -113,7 +122,8 @@ export class Opener extends Modal {
 
   /** The text of the note at `path`, or null when it cannot be shown. */
   previewed(path, text) {
-    if (this.open && this.found[this.at]?.path === path) {
+    const note = this.found[this.at];
+    if (this.open && note?.path === path && !note.locked) {
       this.actions.show(text ?? "");
       $("opener-unread").hidden = text !== null;
     }

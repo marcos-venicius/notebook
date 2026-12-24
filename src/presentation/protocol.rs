@@ -91,6 +91,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/lib/look.js", JS, include_bytes!("page/lib/look.js")),
     ("/lib/menu.js", JS, include_bytes!("page/lib/menu.js")),
     ("/lib/note.js", JS, include_bytes!("page/lib/note.js")),
+    ("/lib/private.js", JS, include_bytes!("page/lib/private.js")),
     (
         "/lib/questions.js",
         JS,
@@ -109,6 +110,8 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/columns.js", JS, include_bytes!("page/dom/columns.js")),
     ("/dom/helix.js", JS, include_bytes!("page/dom/helix.js")),
     ("/dom/find.js", JS, include_bytes!("page/dom/find.js")),
+    ("/dom/gate.js", JS, include_bytes!("page/dom/gate.js")),
+    ("/dom/icons.js", JS, include_bytes!("page/dom/icons.js")),
     ("/dom/help.js", JS, include_bytes!("page/dom/help.js")),
     (
         "/dom/settings.js",

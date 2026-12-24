@@ -5,7 +5,7 @@
  * What a right click offers on `entry`, or on the empty area when it is null.
  * Each group is set apart from the next.
  * @param {(key: string) => string} t
- * @param {{ folder: boolean } | null} entry
+ * @param {{ folder: boolean, locked: boolean } | null} entry
  * @returns {{ label: string, action: string, keys: string }[][]}
  */
 export function menuOf(t, entry) {
@@ -25,8 +25,18 @@ export function menuOf(t, entry) {
     : [{ label: t("manager.open"), action: "open", keys: "Enter" }];
   const rename = { label: t("manager.rename"), action: "rename", keys: "F2" };
   const last = [{ label: t("manager.delete"), action: "delete", keys: "Delete" }];
-  return entry.folder ? [first, [rename], last] : [[...first, rename], last];
+  return entry.folder ? [first, [rename], last] : [[...first, rename, lockItem(t, entry)], last];
 }
+
+/** What locks a note or takes its lock away (FR-70). */
+const lockItem = (t, { locked }) => ({
+  label: locked ? t("private.unlock") : t("private.lock"),
+  action: "lock",
+  keys: "Alt+L",
+});
+
+/** What a right click offers on the tab of a note. */
+export const tabMenuOf = (t, tab) => [[lockItem(t, tab)]];
 
 /** What a right click offers on a cell of a table. */
 export function tableMenuOf(t) {

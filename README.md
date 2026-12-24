@@ -69,6 +69,7 @@ has a search. The shortcuts used most:
 | `Ctrl+Space`                   | Open a note                  |
 | `Ctrl+Shift+E` / `Alt+E`       | Note manager / go to it      |
 | `Ctrl+S`                       | Save                         |
+| `Alt+L`                        | Lock / unlock the note       |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`  | Next / previous tab          |
 | `/`                            | Insert a block               |
 | `Ctrl+Enter`                   | Check or uncheck a task      |

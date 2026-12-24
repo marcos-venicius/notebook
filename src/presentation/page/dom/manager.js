@@ -18,6 +18,7 @@ import {
   stretchOf,
   targetOf,
 } from "../lib/tree.js";
+import { LOCK } from "./icons.js";
 import { writeName } from "./marked.js";
 
 const $ = (id) => document.getElementById(id);
@@ -36,10 +37,11 @@ const SETTLE = 220;
 const EDGE = 28;
 const SCROLL = 7;
 
-/** What a row starts with: a folder, its arrow, and a note, its icon (FR-68). */
+/** What a row starts with: a folder, its arrow; a note, its icon, or a lock (FR-68, FR-70). */
 const SIGNS =
   '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>' +
-  '<svg class="file" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5" /></svg>';
+  '<svg class="file" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5" /></svg>' +
+  LOCK;
 
 export class Manager {
   /**
@@ -47,6 +49,7 @@ export class Manager {
    * @param {(a: string, b: string) => number} compare
    * @param {{ send: (message: object) => void, open: (path: string) => void,
    *   leave: () => void, menu: import("./menu.js").Menu, ask: import("./ask.js").Ask,
+   *   lock: (note: { path: string, locked: boolean }) => void,
    *   fail: (text: string) => void }} parts `leave` gives the focus to the
    *   note; `fail` says over it what went wrong
    */
@@ -149,6 +152,11 @@ export class Manager {
     }
     this.modified = new Set(tabs.filter((tab) => tab.path && tab.modified).map((tab) => tab.path));
     this.draw();
+  }
+
+  /** What the keys act on, or undefined while the focus is elsewhere. */
+  get focused() {
+    return document.activeElement === this.tree ? (this.row(this.selected) ?? null) : undefined;
   }
 
   get query() {
@@ -261,6 +269,7 @@ export class Manager {
     const classes = {
       row: true,
       folder: row.folder,
+      locked: row.locked,
       open: row.open,
       dim: row.dim,
       active: row.path === this.active,
@@ -274,7 +283,8 @@ export class Manager {
       .join(" ");
     node.dataset.path = row.path;
     // Its hint would cover where a drag is going.
-    node.title = drag?.lifted ? "" : row.name;
+    const name = row.locked ? `${row.name} (${this.t("private.name")})` : row.name;
+    node.title = drag?.lifted ? "" : name;
     node.ariaSelected = String(row.path === this.selected);
     node.ariaLevel = String(row.depth + 1);
     if (row.folder) {
@@ -505,6 +515,7 @@ export class Manager {
       open: () => this.enter(path),
       rename: () => this.startRename(path),
       delete: () => this.askDelete(row),
+      lock: () => this.parts.lock(row),
     };
     actions[action]();
   }

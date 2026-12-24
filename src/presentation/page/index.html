@@ -86,6 +86,14 @@
     </div>
     <div id="sheet">
       <main id="note"></main>
+      <form id="gate" hidden>
+        <svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+        <p class="gate-text" data-i18n="private.text"></p>
+        <!-- biome-ignore lint/a11y/noLabelWithoutControl: app.js fills it from the translation files -->
+        <label class="gate-hint" for="gate-word" data-i18n="private.how"></label>
+        <input id="gate-word" type="text" spellcheck="false" autocomplete="off" aria-describedby="gate-wrong" />
+        <p id="gate-wrong" class="gate-hint" role="alert" data-i18n="private.wrong" hidden></p>
+      </form>
       <search id="find" data-i18n-label="find.label" hidden>
         <div class="search">
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
@@ -130,6 +138,10 @@
           <p id="opener-none" data-i18n="opener.none" hidden></p>
         </div>
         <div id="preview" data-i18n-label="opener.preview" role="document"></div>
+        <div id="opener-private" hidden>
+          <svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+          <p class="gate-text" data-i18n="private.text"></p>
+        </div>
         <p id="opener-unread" data-i18n="opener.unread" hidden></p>
       </div>
     </div>

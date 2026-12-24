@@ -68,6 +68,8 @@ pub struct Desk<S> {
     pub(super) tabs: Tabs<OpenNote>,
     /// What the user was asked about, while there is no answer.
     closing: Option<Closing>,
+    /// The notes not to be shown by accident (FR-70).
+    pub(super) locked: BTreeSet<PathBuf>,
 }
 
 impl<S: NoteStore> Desk<S> {
@@ -81,6 +83,7 @@ impl<S: NoteStore> Desk<S> {
             untitled,
             tabs: Tabs::new(OpenNote::default()),
             closing: None,
+            locked: BTreeSet::new(),
         }
     }
 
@@ -111,6 +114,39 @@ impl<S: NoteStore> Desk<S> {
         self.store.create_folder(&folder)?;
         self.folder = folder;
         Ok(())
+    }
+
+    /// The notes that are locked (FR-70).
+    #[must_use]
+    pub const fn locked(&self) -> &BTreeSet<PathBuf> {
+        &self.locked
+    }
+
+    /// Takes the notes that were locked before.
+    pub fn keep_locked(&mut self, notes: BTreeSet<PathBuf>) {
+        self.locked = notes;
+    }
+
+    /// Locks the note at `path`, which hides it at once if it is in a tab, or
+    /// takes its lock away.
+    pub fn set_locked(&mut self, path: PathBuf, locked: bool) {
+        if locked {
+            let ids: Vec<u64> = self.tabs.iter().map(Tab::id).collect();
+            for id in ids {
+                if let Some(note) = self.tabs.get_mut(id).filter(|n| n.path() == Some(&path)) {
+                    note.revealed = false;
+                }
+            }
+            self.locked.insert(path);
+        } else {
+            self.locked.remove(&path);
+        }
+    }
+
+    /// Whether `note` is locked.
+    #[must_use]
+    pub fn is_locked(&self, note: &OpenNote) -> bool {
+        note.path().is_some_and(|path| self.locked.contains(path))
     }
 
     /// The tabs.

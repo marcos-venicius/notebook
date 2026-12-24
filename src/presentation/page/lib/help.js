@@ -69,6 +69,8 @@ export const SUBJECTS = [
       { id: "delete", detail: true, ways: [{ key: "D" }, { key: "Delete" }] },
       { id: "move", detail: true, ways: [{ words: "drag" }] },
       { id: "inside", detail: true, ways: [{ key: "a" }, { key: "d" }, { words: "right_click" }] },
+      { id: "lock", detail: true, ways: [{ action: "lock" }, { words: "right_click" }] },
+      { id: "private", detail: true, ways: [{ type: "unlock" }] },
       { id: "taken", detail: true, ways: [] },
       { id: "outside", detail: true, ways: [] },
     ],

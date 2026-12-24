@@ -567,7 +567,25 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   stroke-linejoin: round;
 }
 
+/* Beside the name of a locked note (FR-70). */
+.lock {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.row .lock {
+  margin: 0 -1px;
+}
+
 .row.folder .file,
+.row.locked .file,
+.row:not(.locked) .lock,
 .row:not(.folder) .chevron {
   display: none;
 }
@@ -1238,6 +1256,64 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   min-height: 0;
 }
 
+/* What stands before a locked note (FR-70). The note keeps its size, for its
+   layout to be there when it shows. */
+#gate {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 18vh;
+  text-align: center;
+}
+
+.gate-text {
+  margin: 0;
+  font-weight: 500;
+}
+
+:is(#gate, #opener-private) .lock {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.5;
+}
+
+.gate-hint {
+  margin: 0;
+  color: var(--dim);
+}
+
+#gate-word {
+  width: 220px;
+  height: 34px;
+  padding: 0 12px;
+  text-align: center;
+}
+
+#gate[hidden],
+#gate-wrong[hidden],
+#opener-private[hidden] {
+  display: none;
+}
+
+#opener-private {
+  display: flex;
+  z-index: 1;
+  flex-direction: column;
+  grid-row: 2;
+  grid-column: 2;
+  align-items: center;
+  align-self: center;
+  gap: 10px;
+}
+
+#opener-list .found .lock {
+  margin-right: auto;
+  margin-left: -4px;
+}
+
 #find {
   position: absolute;
   top: 14px;
@@ -1287,6 +1363,11 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   font-family: var(--serif);
   font-size: 18px;
   line-height: 1.62;
+}
+
+.private > #note,
+.private > #find {
+  visibility: hidden;
 }
 
 #preview {

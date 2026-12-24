@@ -7,7 +7,7 @@ no switch between an editor and a preview. Linux only for now.
 The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
 family as `mark` and `csview`.
 
-What is still to be decided is in section 15.
+What is still to be decided is in section 14.
 
 ---
 
@@ -255,6 +255,22 @@ They work as in `csview`:
   note. A note opened from a tab that holds a new, empty note takes that tab's place.
 - **FR-73** Every tab shows its borders, so that its name and its × are seen to belong together. The
   current one still stands out, joined to the note under it.
+- **FR-70** **Private notes.** A note can be locked, so that it is not shown by accident. This is no
+  encryption and protects no data: the file is not changed, and any other program reads it.
+  - "Lock" and "Unlock" are in the menu of a note in the manager (FR-23) and in the one that a right
+    click on its tab opens. `Alt+L` does the same to the note on screen or, with the focus in the
+    manager, to the selected one. Only a note saved in the notes folder can be locked.
+  - A locked note has a lock beside its name in its tab, in "Open a note" and, in place of the file
+    icon, in the manager.
+  - In "Open a note", it has a lock and a text saying that it is private instead of the preview,
+    even when it is showing in a tab.
+  - Its tab has that text and a field: typing `unlock`, the same in both languages and in any case,
+    and `Enter` shows the note. It stays shown, through changes of tab, until the tab or Notebook is
+    closed, and keeps its lock. Locking a note that is open hides it at once. While it is hidden,
+    its words are not counted and it is not searched.
+  - Which notes are locked is kept with what Notebook remembers between runs (FR-56). The lock
+    follows a note renamed or moved in Notebook, alone or with its folder, goes when the note is
+    deleted or replaced, and is lost when another program renames or moves it.
 - **FR-29** Each tab keeps its own state: undo history, caret, scroll position and zoom.
 
 ## 8. Saving
@@ -374,6 +390,7 @@ They work as in `csview`:
 | `Ctrl+Space`                          | Open a note                      |
 | `Ctrl+Shift+E`                        | Note manager                     |
 | `Alt+E`                               | Go to the manager, or back       |
+| `Alt+L`                               | Lock / unlock the note           |
 | `Ctrl+S`                              | Save                             |
 | `Ctrl+T` / `Ctrl+W`                   | New tab / close tab              |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab              |
@@ -502,25 +519,6 @@ and every shortcut of section 10 work the same in both.
 - Sync, accounts and collaboration
 - Images and formulas as formatted content (FR-12 keeps them intact)
 
-## 14. Agreed, not built yet
-
-Each moves to the section it belongs to when it is built.
-
-- **FR-70** **Private notes.** A note can be locked, so that it is not shown by accident. This is no
-  encryption and protects no data: the file is not changed, and any other program reads it.
-  - "Lock" and "Unlock" are in the menu of a note in the manager (FR-23) and in a menu that a right
-    click on a tab opens. `Alt+L` does the same to the open note.
-  - A locked note has a lock beside its name in its tab and, in place of the file icon, in the
-    manager.
-  - In "Open a note", a locked note has a lock and a text saying that it is private instead of the
-    preview, even when it is open and showing in a tab.
-  - Its tab opens with that text and a field: typing `unlock`, the same in both languages, and
-    `Enter` shows the note. It stays shown, through changes of tab, until the tab or Notebook is
-    closed, and keeps its lock. Until then the word count is hidden too.
-  - Which notes are locked is kept with what Notebook remembers between runs (FR-56). The lock
-    follows a note renamed or moved in Notebook, alone or with its folder, and is lost when another
-    program does it.
-
-## 15. Open items
+## 14. Open items
 
 None.

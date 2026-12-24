@@ -51,3 +51,6 @@ this file is the record of how it got there.
 - In the note manager, notes have an icon, and `a`, `d`, `r` and `D` make a note, make a folder,
   rename and delete. `Alt+E` goes to the manager and back to the note, without closing it.
 - Every tab shows its borders, not only the current one.
+- A note can be locked with `Alt+L`, or by a right click on its tab or in the note manager, so that it
+  is not shown by accident. Its tab then asks you to type `unlock`, and it has no preview. This is no
+  encryption: the file stays as it is.

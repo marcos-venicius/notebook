@@ -1,6 +1,8 @@
 //! What Notebook remembers between runs that is not a setting (FR-56): the
-//! tabs, how each note was being read, the note manager and the window.
+//! tabs, how each note was being read, the notes that are locked, the note
+//! manager and the window.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -88,6 +90,8 @@ pub struct State {
     pub window: Option<Geometry>,
     /// Whether notes take the whole width of the window (FR-60).
     pub wide: bool,
+    /// The notes that are locked (FR-70).
+    pub locked: BTreeSet<PathBuf>,
     /// The note manager.
     pub manager: ManagerView,
     /// The tabs, in order.
@@ -145,6 +149,7 @@ mod tests {
         let state = State {
             window: Some(geometry(800, 600)),
             wide: true,
+            locked: BTreeSet::from(["/n/c.md".into()]),
             manager: ManagerView {
                 open: true,
                 scroll: 30,

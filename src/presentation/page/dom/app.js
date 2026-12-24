@@ -11,6 +11,7 @@ import { Bar } from "./bar.js";
 import { CloseQuestion } from "./closing.js";
 import { Editor, Preview } from "./editor.js";
 import { FindBar } from "./find.js";
+import { Gate } from "./gate.js";
 import { HelpScreen } from "./help.js";
 import { Manager } from "./manager.js";
 import { Menu } from "./menu.js";
@@ -81,12 +82,33 @@ const editor = new Editor($("note"), {
   },
 });
 const find = new FindBar(editor);
-const strip = new TabStrip($("tabs-list"), t, send);
+/** The focus, to the note on screen or to what stands before it (FR-70). */
+function focusNote() {
+  if (gate.open) {
+    gate.focus();
+  } else {
+    editor.focus();
+  }
+}
+const gate = new Gate(
+  (id) => send({ type: "reveal", id }),
+  () => editor.focus(),
+);
+
+/** Locks the note of a tab or of the manager, or takes its lock away. */
+function lock({ path, locked }) {
+  if (path) {
+    send({ type: "lock", path, locked: !locked });
+  } else {
+    fail(active.id, t("private.no_file"));
+  }
+}
+const strip = new TabStrip($("tabs-list"), t, send, menu, lock);
 const closing = new CloseQuestion(t, (choice, ids) => {
   const saved = choice === "save" ? ids : [];
   const texts = saved.map((id) => ({ id, text: editor.textToSave(id) }));
   send({ type: "close_answer", choice, texts });
-  editor.focus();
+  focusNote();
 });
 const bar = new Bar(t, (action) => {
   if (action === "forget") {
@@ -94,20 +116,21 @@ const bar = new Bar(t, (action) => {
   } else {
     send({ type: action, id: active.id });
   }
-  editor.focus();
+  focusNote();
 });
 
 const openNote = (path) => {
   send({ type: "open_note", path });
-  editor.focus();
+  focusNote();
 };
 const ask = new Ask();
 const manager = new Manager(t, compare, {
   send,
   open: openNote,
-  leave: () => editor.focus(),
+  leave: () => focusNote(),
   menu,
   ask,
+  lock,
   fail: (text) => fail(active.id, text),
 });
 const preview = new Preview($("preview"), styleNonce);
@@ -154,8 +177,10 @@ function drawStatus() {
   const { folder, name } = active;
   $("status-name").textContent = [...folder.split("/").filter(Boolean), name].join(" / ");
   if (editor.zoom === 0) {
-    const count = wordsIn(editor.textOf(active.id));
-    $("status-count").textContent = count === 1 ? t("status.word") : t("status.words", { count });
+    const count = active.hidden ? 0 : wordsIn(editor.textOf(active.id));
+    const words = count === 1 ? t("status.word") : t("status.words", { count });
+    // A locked note tells nothing of what it has (FR-70).
+    $("status-count").textContent = active.hidden ? "" : words;
   } else {
     $("status-count").textContent = `${percentOf(editor.zoom)}%`;
   }
@@ -265,6 +290,7 @@ const replies = {
     active = tabs.find((tab) => tab.id === id);
     editor.keepOnly(tabs.map((tab) => tab.id));
     editor.show(id);
+    gate.draw(active);
     strip.draw(tabs, id);
     bar.draw(active, failures.get(id));
     drawStatus();
@@ -273,7 +299,7 @@ const replies = {
     if (starts) {
       // Showing the first note selected it.
       manager.restore(kept);
-      editor.focus();
+      focusNote();
     }
     laterRemember();
   },
@@ -301,13 +327,20 @@ const actions = {
   manager_focus: () => manager.focus(),
   new() {
     send({ type: "new_tab" });
-    editor.focus();
+    focusNote();
+  },
+  lock() {
+    // In the manager the keys act on what is selected there.
+    const note = manager.focused === undefined ? active : manager.focused;
+    if (note && !note.folder) {
+      lock(note);
+    }
   },
   save: () => send({ type: "save", id: active.id, text: editor.textToSave(active.id) }),
   close: () => send({ type: "close_tab", id: active.id }),
   next: () => strip.step(1),
   previous: () => strip.step(-1),
-  find: () => find.show(),
+  find: () => gate.open || find.show(),
   zoom_in: () => setZoom(editor.zoom + 1),
   zoom_out: () => setZoom(editor.zoom - 1),
   zoom_reset: () => setZoom(0),
@@ -331,7 +364,7 @@ scroller($("help-pane"), { keys: $("help") });
 $("manager-toggle").addEventListener("click", actions.manager);
 $("wide-toggle").addEventListener("click", () => {
   actions.wide();
-  editor.focus();
+  focusNote();
 });
 $("help-open").addEventListener("click", actions.help);
 $("settings-open").addEventListener("click", actions.settings);

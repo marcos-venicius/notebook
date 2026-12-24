@@ -3,6 +3,7 @@
   { "id": "open", "keys": ["Ctrl+Space"] },
   { "id": "manager", "keys": ["Ctrl+Shift+E"] },
   { "id": "manager_focus", "keys": ["Alt+E"] },
+  { "id": "lock", "keys": ["Alt+L"] },
   { "id": "save", "keys": ["Ctrl+S"] },
   { "id": "close", "keys": ["Ctrl+W"] },
   { "id": "next", "keys": ["Ctrl+Tab"] },

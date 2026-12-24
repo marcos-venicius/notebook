@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alignMenuOf, besideLine, menuOf, placed, tableMenuOf } from "./menu.js";
+import { alignMenuOf, besideLine, menuOf, placed, tableMenuOf, tabMenuOf } from "./menu.js";
 
 const t = (key) => key;
 const offered = (entry) =>
@@ -10,9 +10,16 @@ const offered = (entry) =>
 
 test("on a note", () => {
   assert.deepEqual(offered({ folder: false }), [
-    ["manager.open open Enter", "manager.rename rename F2"],
+    ["manager.open open Enter", "manager.rename rename F2", "private.lock lock Alt+L"],
     ["manager.delete delete Delete"],
   ]);
+});
+
+test("on a locked note, and on a tab", () => {
+  const unlock = { label: "private.unlock", action: "lock", keys: "Alt+L" };
+  assert.deepEqual(menuOf(t, { folder: false, locked: true })[0][2], unlock);
+  assert.deepEqual(tabMenuOf(t, { locked: true }), [[unlock]]);
+  assert.deepEqual(tabMenuOf(t, { locked: false }), [[{ ...unlock, label: "private.lock" }]]);
 });
 
 test("on a folder", () => {

@@ -27,6 +27,7 @@ test("each key press has its action", () => {
     ["Ctrl", " ", "open"],
     ["Ctrl Shift", "E", "manager"],
     ["Alt", "e", "manager_focus"],
+    ["Alt", "l", "lock"],
     ["Ctrl", "f", "find"],
     ["Ctrl", ",", "settings"],
     ["", "F1", "help"],

@@ -53,6 +53,8 @@ pub struct OpenNote {
     told: bool,
     /// Whether it has changes not saved (FR-31).
     pub modified: bool,
+    /// Whether the user asked to see it although it is locked (FR-70).
+    pub revealed: bool,
 }
 
 impl OpenNote {

@@ -162,6 +162,10 @@ impl<S: NoteStore> Desk<S> {
         let place = self.item(path)?;
         self.store.trash(&place)?;
         let pending = self.close_saved(&place);
+        // A note still open can be saved there again.
+        let open = self.files();
+        self.locked
+            .retain(|note| !note.starts_with(&place) || open.contains(note));
         for id in &pending {
             if let Some(note) = self.tabs.get_mut(*id) {
                 note.look(&self.store);
@@ -198,6 +202,12 @@ impl<S: NoteStore> Desk<S> {
             }
         }
         self.store.rename(from, to)?;
+        // The lock of a note replaced goes with it.
+        self.locked.remove(to);
+        self.locked = std::mem::take(&mut self.locked)
+            .into_iter()
+            .map(|note| moved(&note, from, to).unwrap_or(note))
+            .collect();
         if taken {
             orphans = self.close_saved(to);
             for id in &orphans {
@@ -591,5 +601,59 @@ mod tests {
         assert_eq!(desk.peek("b.md"), None);
         assert_eq!(desk.peek("../n/a.md"), None);
         assert_eq!(tabs(&desk), [""]);
+    }
+
+    fn lock(desk: &mut Desk<&Memory>, paths: &[&str]) {
+        for path in paths {
+            desk.set_locked(Path::new("/n").join(path), true);
+        }
+    }
+
+    fn locked(desk: &Desk<&Memory>) -> Vec<String> {
+        desk.locked().iter().map(|path| desk.way_to(path)).collect()
+    }
+
+    #[test]
+    fn a_lock_follows_its_note() {
+        let store = store(&["a.md", "b/c.md", "d.md"]);
+        let mut desk = desk(&store);
+        lock(&mut desk, &["a.md", "b/c.md"]);
+        desk.rename("a.md", "z", false).unwrap();
+        assert_eq!(locked(&desk), ["b/c.md", "z.md"]);
+        desk.rename("b", "e", false).unwrap();
+        assert_eq!(locked(&desk), ["e/c.md", "z.md"]);
+        desk.move_into("z.md", "e", false).unwrap();
+        assert_eq!(locked(&desk), ["e/c.md", "e/z.md"]);
+    }
+
+    #[test]
+    fn a_lock_goes_with_a_note_replaced_or_deleted() {
+        let store = store(&["a.md", "b.md", "c.md", "d/e.md"]);
+        let mut desk = desk(&store);
+        lock(&mut desk, &["b.md", "c.md", "d/e.md"]);
+        desk.rename("a.md", "b", true).unwrap();
+        assert_eq!(locked(&desk), ["c.md", "d/e.md"]);
+        desk.delete("d").unwrap();
+        assert_eq!(locked(&desk), ["c.md"]);
+        open(&mut desk, &["c.md"]);
+        modify(&mut desk, 1);
+        desk.delete("c.md").unwrap();
+        assert_eq!(locked(&desk), ["c.md"], "it may be saved there again");
+    }
+
+    #[test]
+    fn locking_hides_only_the_note_locked() {
+        let store = store(&["a.md", "b.md"]);
+        let mut desk = desk(&store);
+        open(&mut desk, &["a.md", "b.md"]);
+        for id in [1, 2] {
+            desk.tabs_mut().get_mut(id).unwrap().revealed = true;
+        }
+        lock(&mut desk, &["a.md"]);
+        let of = |id| {
+            let note = desk.tabs().get(id).unwrap();
+            (desk.is_locked(note), note.revealed)
+        };
+        assert_eq!((of(1), of(2)), ((true, false), (false, true)));
     }
 }
