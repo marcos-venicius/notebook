@@ -23,8 +23,8 @@ M7,feature,Find in the note,FR-11,done,6c6fc23
 M7,feature,Status line and settings,"FR-39, FR-43, FR-45",done,6c6fc23
 M7,feature,"Help: every subject of the app, with search",FR-44,done,6c6fc23
 M7,feature,"Open as it was closed: tabs, scroll, note manager and window size; one window only; --help and --version","FR-45, FR-56, FR-58, FR-59",done,6c6fc23
-M7,bug,Text in several columns is drawn heavier while the zoom changes,"FR-37, FR-40",done,
-M7,feature,Zoom goes smoothly from one step to the next,FR-35,to do,
+M7,bug,Text in several columns is drawn heavier while the zoom changes,"FR-37, FR-40",done,c2417be
+M7,feature,Zoom goes smoothly from one step to the next,FR-35,done,
 M7,bug,Words are counted as soon as a note opens,FR-39,doing,
 M8,packaging,"install.sh, uninstall.sh, .desktop file and icon","NFR-03, NFR-04",done,0148075
 M8,feature,Hand the terminal back at once; --foreground,FR-59,done,0148075

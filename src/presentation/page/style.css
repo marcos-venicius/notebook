@@ -1318,6 +1318,16 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   overflow: clip;
 }
 
+/* What the columns come from under when the zoom changes. */
+.veil {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* As tall as the note, and moved up to where its column starts. */
 #note.many :where(.column > .cm-editor) {
   height: auto;

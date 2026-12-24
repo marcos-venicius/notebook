@@ -259,7 +259,9 @@ They work as in `csview`:
 
 - **FR-35** Zoom with `Ctrl++`, `Ctrl+-`, `Ctrl+0` (100%) and `Ctrl` + mouse wheel, **with no
   fixed limit in either direction**. Each step is 10% over the one before it. Each tab has its own
-  zoom, and the first line on screen stays there as it changes.
+  zoom, and the first line on screen stays there as it changes. The text grows or shrinks to the new
+  size in a sixth of a second; in several columns (FR-37), where it moves too far for that, the
+  columns fade in instead. With the system set to less motion, it changes at once.
 - **FR-36** The text reflows to the window's width: zooming in never causes sideways scrolling.
 - **FR-37** Zoomed far enough out for more than one column to fit, the note flows into columns
   side by side, so a whole note can be seen at once. There are columns only under 100%.

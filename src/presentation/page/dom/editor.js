@@ -405,7 +405,7 @@ export class Editor {
 
   setZoom(zoom) {
     this.notes.get(this.shown).zoom = zoom;
-    this.page.setZoom(zoom);
+    this.page.zoomTo(zoom);
   }
 
   // Finding (FR-11)

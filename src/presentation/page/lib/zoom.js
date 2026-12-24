@@ -29,3 +29,15 @@ export function wheelSteps(rest, { deltaY, deltaMode }) {
     ? { steps: 0, rest: total }
     : { steps: -Math.sign(total), rest: 0 };
 }
+
+/** How long going from one zoom to another takes, in milliseconds. */
+export const GLIDE = 160;
+
+/**
+ * The scale `passed` milliseconds after leaving `from` for `to`: fast at
+ * first, then slower, and by the same proportion however close or far.
+ */
+export function scaleAt(from, to, passed) {
+  const left = 1 - Math.min(1, passed / GLIDE);
+  return to * (from / to) ** (left ** 3);
+}

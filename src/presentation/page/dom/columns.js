@@ -7,7 +7,7 @@
 // and where to cut is in ../lib/columns.js.
 
 import { columnsIn, cutOf } from "../lib/columns.js";
-import { scaleOf } from "../lib/zoom.js";
+import { GLIDE, scaleAt, scaleOf } from "../lib/zoom.js";
 import { EditorSelection, EditorView, Prec } from "../vendor/codemirror.js";
 import { scroller } from "./scroller.js";
 import { caretIn, hasFocus, rowsAt, syncTables } from "./table.js";
@@ -30,10 +30,17 @@ export class Columns {
    */
   constructor(host, onChange) {
     this.host = host;
+    /** Over the columns while they change, since their text is in other places at once. */
+    this.veil = document.createElement("div");
+    this.veil.className = "veil";
+    host.before(this.veil);
     this.onChange = onChange;
     this.views = [];
     this.state = null;
     this.zoom = 0;
+    /** The scale the text is drawn at, on its way to that of `zoom`. */
+    this.scale = 1;
+    this.gliding = 0;
     this.count = 1;
     this.width = 0;
     /** Where the note is, and whether it is still being taken there. */
@@ -154,13 +161,59 @@ export class Columns {
   }
 
   setZoom(zoom) {
+    cancelAnimationFrame(this.gliding);
     this.zoom = zoom;
-    this.host.style.fontSize = `${SIZE * scaleOf(zoom)}px`;
+    this.setScale(scaleOf(zoom));
+  }
+
+  setScale(scale) {
+    this.scale = scale;
+    this.host.style.fontSize = `${SIZE * scale}px`;
     this.resize();
   }
 
+  /** Goes to `zoom` smoothly (FR-35), unless the desktop asks for no motion. */
+  zoomTo(zoom) {
+    const from = this.scale;
+    const { count } = this;
+    this.setZoom(zoom);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    if (count > 1 || this.count > 1) {
+      this.veil.animate({ opacity: [0.8, 0] }, { duration: GLIDE * 1.5, easing: "ease-out" });
+      return;
+    }
+    const to = this.scale;
+    const start = performance.now();
+    const step = (now) => {
+      const passed = Math.max(0, now - start);
+      if (passed < GLIDE) {
+        this.setScale(scaleAt(from, to, passed));
+        this.gliding = requestAnimationFrame(step);
+      } else {
+        this.setScale(to);
+      }
+      this.stay();
+    };
+    this.setScale(from);
+    this.stay();
+    this.gliding = requestAnimationFrame(step);
+  }
+
+  /** Takes the only column back to its place at once, before it is painted. */
+  stay() {
+    const [view] = this.views;
+    for (let n = 0; n < 2; n++) {
+      view.requestMeasure();
+      // Asking for a height has the library measure now.
+      view.elementAtHeight(0);
+      this.goBack();
+    }
+  }
+
   resize() {
-    const { count, width } = columnsIn(this.host.clientWidth, SIZE * scaleOf(this.zoom), this.zoom);
+    const { count, width } = columnsIn(this.host.clientWidth, SIZE * this.scale, this.zoom);
     this.count = count;
     this.width = width;
     this.host.classList.toggle("many", count > 1);
@@ -217,7 +270,7 @@ export class Columns {
     const [view] = this.views;
     const y = view.scrollDOM.getBoundingClientRect().top - view.documentTop;
     const { from, top } = view.lineBlockAtHeight(y);
-    this.top = { pos: from, offset: (y - top) / scaleOf(this.zoom) };
+    this.top = { pos: from, offset: (y - top) / this.scale };
   }
 
   /** Scrolls to where the note was, until the lines on the way are measured. */
@@ -230,7 +283,7 @@ export class Columns {
       pos === 0 && offset === 0
         ? 0
         : view.lineBlockAt(Math.min(pos, this.state.doc.length)).top +
-          offset * scaleOf(this.zoom) +
+          offset * this.scale +
           view.documentPadding.top;
     scrollDOM.scrollTop = wanted;
     // Not there yet when the note is still too short, for not being measured.
@@ -247,7 +300,7 @@ export class Columns {
 
   /** Puts each column where the one before it ends, until nothing moves. */
   layOut() {
-    const scale = scaleOf(this.zoom);
+    const { scale } = this;
     const pos = Math.min(this.top.pos, this.state.doc.length);
     let start = { pos, down: 0 };
     let moved = false;
@@ -372,7 +425,7 @@ export class Columns {
   goTo(y) {
     const place = y > 0 ? this.cut(this.views[0], y) : { pos: 0, down: 0 };
     if (!place.done) {
-      this.top = { pos: place.pos, offset: place.down / scaleOf(this.zoom) };
+      this.top = { pos: place.pos, offset: place.down / this.scale };
     }
     this.later();
   }
@@ -383,7 +436,7 @@ export class Columns {
       this.goTo(this.ends[0].top - this.tall);
     } else if (!this.ended) {
       const { pos, down } = this.ends[1].start;
-      this.top = { pos, offset: down / scaleOf(this.zoom) };
+      this.top = { pos, offset: down / this.scale };
       this.later();
     }
   }

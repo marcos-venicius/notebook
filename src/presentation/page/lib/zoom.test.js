@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { percentOf, scaleOf, wheelSteps } from "./zoom.js";
+import { GLIDE, percentOf, scaleAt, scaleOf, wheelSteps } from "./zoom.js";
 
 test("each step is a tenth more", () => {
   assert.equal(scaleOf(0), 1);
@@ -24,4 +24,14 @@ test("a wheel makes a step at each notch", () => {
   assert.deepEqual(wheelSteps(40, pixels(-20)), { steps: 0, rest: 20 });
   assert.deepEqual(wheelSteps(0, { deltaY: 1, deltaMode: 1 }), { steps: -1, rest: 0 });
   assert.deepEqual(wheelSteps(0, { deltaY: -1, deltaMode: 1 }), { steps: 1, rest: 0 });
+});
+
+test("a zoom goes smoothly to the next, faster at first", () => {
+  const near = (value, wanted) => assert.ok(Math.abs(value - wanted) < 1e-9, `${value}`);
+  near(scaleAt(1, 4, 0), 1);
+  near(scaleAt(1, 4, GLIDE / 2), 4 ** (7 / 8));
+  near(scaleAt(4, 1, GLIDE / 2), 4 ** (1 / 8));
+  assert.equal(scaleAt(1, 4, GLIDE), 4);
+  assert.equal(scaleAt(1, 4, GLIDE * 3), 4);
+  assert.equal(GLIDE, 160);
 });
