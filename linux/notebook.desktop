@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Notebook
+GenericName=Notes
+GenericName[pt_BR]=Notas
+Comment=Notes in Markdown, always shown formatted
+Comment[pt_BR]=Notas em Markdown, sempre formatadas
+# install.sh rewrites this line with the absolute path it installed the
+# binary to: a launcher does not read a login shell's PATH.
+Exec=notebook
+Icon=notebook
+Terminal=false
+# The token that comes with it lets a second run bring the window already open
+# to the front on Wayland (FR-58).
+StartupNotify=true
+# The window's app id on Wayland is the program's name.
+StartupWMClass=notebook
+Categories=Office;TextEditor;
+Keywords=notes;markdown;writing;notebook;
+Keywords[pt_BR]=notas;anotações;markdown;escrever;caderno;

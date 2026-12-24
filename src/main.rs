@@ -40,6 +40,40 @@ fn environment(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+/// Hands the terminal back to the shell and keeps running (FR-59). From csview.
+///
+/// Called once the arguments are checked, so that mistakes still reach the
+/// terminal, and the socket is taken, so that a run right after finds this one;
+/// but before any thread starts or GTK is touched: forking past either leaves
+/// the child holding locks nobody will release. stderr stays attached when it is
+/// a terminal, so that a window that fails to open still says why; otherwise it
+/// is closed too, so that `notebook | cat` does not hang.
+#[allow(unsafe_code)]
+fn detach() {
+    // SAFETY: the process is single-threaded here, and the child only calls
+    // async-signal-safe functions before carrying on.
+    unsafe {
+        match libc::fork() {
+            // Could not fork: staying in the foreground beats not opening.
+            -1 => return,
+            0 => {}
+            _ => libc::_exit(0),
+        }
+        libc::setsid();
+        let devnull = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
+        if devnull >= 0 {
+            libc::dup2(devnull, libc::STDIN_FILENO);
+            libc::dup2(devnull, libc::STDOUT_FILENO);
+            if libc::isatty(libc::STDERR_FILENO) != 1 {
+                libc::dup2(devnull, libc::STDERR_FILENO);
+            }
+            if devnull > libc::STDERR_FILENO {
+                libc::close(devnull);
+            }
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let system = Language::from_environment(environment);
     let Some(home) = std::env::home_dir() else {
@@ -49,8 +83,8 @@ fn main() -> ExitCode {
     let config = xdg::config_dir(environment).unwrap_or_else(|| home.join(".config/notebook"));
     let settings = TomlStore::<Settings>::new(config.join("config.toml"));
     let strings = Strings::new(settings.load().language.unwrap_or(system));
-    match cli::parse(std::env::args().skip(1)) {
-        Ok(Command::Open) => {}
+    let foreground = match cli::parse(std::env::args().skip(1)) {
+        Ok(Command::Open { foreground }) => foreground,
         Ok(Command::Help) => {
             print!("{}", cli::usage(&strings));
             return ExitCode::SUCCESS;
@@ -64,7 +98,7 @@ fn main() -> ExitCode {
             eprintln!("notebook: {problem}");
             return ExitCode::FAILURE;
         }
-    }
+    };
     let kept = xdg::state_dir(environment).unwrap_or_else(|| home.join(".local/state/notebook"));
     let socket = environment("XDG_RUNTIME_DIR")
         .map_or_else(|| kept.clone(), PathBuf::from)
@@ -81,6 +115,9 @@ fn main() -> ExitCode {
         // Two windows are better than none.
         Err(_) => Box::new(|_| {}),
     };
+    if !foreground {
+        detach();
+    }
     // What the first run proposes (FR-21).
     let folder = home.join(strings.text("folder.default"));
     let untitled = strings.text("note.untitled").to_owned();

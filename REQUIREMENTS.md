@@ -29,7 +29,9 @@ What is still to be decided is in section 13.
 - **NFR-03** Target platform: Linux, tested on Wayland (COSMIC).
 - **NFR-04** Distribution: `install.sh`, which builds and installs the binary, the `.desktop`
   file and the icon under `~/.local` (or `PREFIX`), and `uninstall.sh`, which removes them and
-  leaves the notes and the settings alone.
+  leaves the notes and the settings alone. The icon, a closed notebook
+  with a page marker, follows the family's rules: flat, one `<rect>` in `#1f6feb` and one white
+  `<path>`. It is `assets/notebook.svg`, and `scripts/icon.sh` draws its PNG.
 - **NFR-05** Every new dependency needs an explicit reason.
 - **NFR-06** Nothing leaves the machine: no network request, no telemetry. The page's Content
   Security Policy allows only the app's own assets, and the styles the editor's library makes,
@@ -313,9 +315,11 @@ They work as in `csview`:
   only on closing, so it survives a crash too.
 - **FR-58** **One window.** Running `notebook`, or opening it from the launcher, while it is already
   open brings its window to the front and opens no other.
-- **FR-59** **Command line.** `notebook --help` (`-h`) shows the options and the shortcuts, and
-  `notebook --version` (`-V`) the version, in the language of the interface. Any other argument is
-  an error.
+- **FR-59** **Command line.** `notebook` opens the window and gives the terminal back at once:
+  the window stays open when the terminal closes. `--foreground` (`-f`) keeps it attached until
+  the window closes. An error in the arguments is said before that. `notebook --help` (`-h`)
+  shows the options and the shortcuts, and `notebook --version` (`-V`) the version, in the
+  language of the interface. Any other argument is an error.
 
 ### Shortcuts
 
@@ -390,4 +394,3 @@ mouse, the menus and every shortcut of section 10 work the same in both.
 To be decided before the work that needs them:
 
 - [ ] Whether the Helix motions are always on or a setting (section 11)
-- [ ] Icon, following the family's rules: flat, one `<rect>` in `#1f6feb` and one white `<path>`

@@ -11,7 +11,6 @@ first for anything this project needs (see "Reuse before you write").
 To try the binary, give it another `HOME` and `XDG_*` folders, so that the user's notes, settings
 and trash are never touched. `XDG_RUNTIME_DIR` is one of them: it has the socket that keeps
 Notebook to one window, and with the user's own the test would only raise the user's window.
-The installer and its tests arrive with M8.
 
 ## Ground rules
 
@@ -156,13 +155,11 @@ Run `scripts/check.sh` before calling anything finished, and report the results 
 1. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
 2. `biome ci --error-on-warnings .` and `node --test` over every `*.test.js`
 3. `shfmt --diff` and `shellcheck` over the hooks and every `*.sh`
-4. the commit-msg hook's test suite
+4. the commit-msg hook's test suite and the installer's, `scripts/tests/install.test.sh`
 5. mutation runs, scoped to what changed against HEAD (untracked files included; before the
    first commit, everything counts as changed), each only when files of its kind changed:
-   `.githooks/tests/mutate.sh`, `cargo mutants --in-diff`, and Stryker with `--mutate` on the
-   changed JS files
-
-The installer's test suite and its mutation run join steps 4 and 5 with the installer (M8).
+   `.githooks/tests/mutate.sh`, `scripts/tests/install.mutate.sh`, `cargo mutants --in-diff`, and
+   Stryker with `--mutate` on the changed JS files
 
 `scripts/check.sh --no-mutants` skips step 5, for a quick pass while working; it does not
 count as done.

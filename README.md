@@ -1,0 +1,123 @@
+# Notebook
+
+<img width="1200" alt="The Notebook window: tabs, the note manager on the left, and a note with tasks and a table" src="docs/notebook.png" />
+
+A minimalist desktop app for notes. You type Markdown and always see it formatted: there is no
+preview to switch to and no source to go back to. Notes are plain `.md` files, in a folder you
+choose, and Notebook only saves when you ask.
+
+One small Rust binary for Linux. It draws with the system's own webview: no browser bundled, and
+nothing is ever sent to or fetched from the network.
+
+## Features
+
+- **Always formatted.** Headings, bold, italic, underline, links, lists, tasks, quotes and
+  dividers take shape as you type, and the Markdown marks show only where the caret is.
+- **Tables** you write in directly: `Tab` goes from cell to cell, a `+` adds a row or a column, and
+  a right click inserts, aligns or deletes.
+- **A menu of blocks**: type `/` in an empty line, for when you do not recall the mark.
+- **Tabs**, each with its own undo history and zoom.
+- **A note manager** (`Ctrl+Shift+E`) to create, rename, move and delete notes and folders. What
+  you delete goes to the system's trash.
+- **Open a note by its name** (`Ctrl+Space`), with a preview, and **find** text in it (`Ctrl+F`),
+  ignoring case and accents.
+- **Zoom with no limit.** The text follows the width of the window and, from far away, flows into
+  columns side by side, so that a whole note can be seen at once.
+- **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
+- **Nothing in a file is lost.** Markdown that Notebook does not format, such as images and code
+  blocks, shows as text and is written back as it was. A note changed by another program offers to
+  reload.
+- **Light and dark themes** (Sereno), following the system or chosen, and the interface in English
+  or Brazilian Portuguese.
+
+## Install
+
+Notebook needs WebKitGTK 4.1 and is tested on Wayland. To build it, install its development files
+and Rust, through [rustup](https://rustup.rs): the repository pins the version, which rustup
+fetches by itself. On Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev pkg-config
+```
+
+Then, in a clone of this repository:
+
+```sh
+./install.sh
+```
+
+It builds in release mode and installs the binary, the icon and a desktop entry under `~/.local`,
+or wherever `PREFIX` says. Notebook is then in the launcher, and `notebook` runs it from a
+terminal. `./uninstall.sh` takes it all away again, and leaves your notes and settings alone.
+
+To try it without installing: `cargo run --release`.
+
+## Usage
+
+The first run asks where to keep your notes. After that, `F1` explains everything the app does, and
+has a search. The shortcuts used most:
+
+| Shortcut                       | Action                       |
+| ------------------------------ | ---------------------------- |
+| `Ctrl+N` / `Ctrl+W`            | New note / close the tab     |
+| `Ctrl+Space`                   | Open a note                  |
+| `Ctrl+Shift+E`                 | Note manager                 |
+| `Ctrl+S`                       | Save                         |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab`  | Next / previous tab          |
+| `/`                            | Insert a block               |
+| `Ctrl+B` / `Ctrl+I` / `Alt+U`  | Bold / italic / underline    |
+| `Ctrl+K`                       | Link                         |
+| `Ctrl+F`                       | Find in the note             |
+| `Ctrl+D` / `Ctrl+U`            | Half a screen down / up      |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / back to 100% |
+| `Ctrl+,` / `F1`                | Settings / help              |
+
+`notebook --help` lists all of them. `notebook` hands the terminal back at once; `--foreground` keeps
+it attached until the window closes.
+
+Settings are kept in `~/.config/notebook/config.toml`, and how the app was left in
+`~/.local/state/notebook/`.
+
+## How it works
+
+Notebook is one binary on [tao](https://github.com/tauri-apps/tao) and
+[wry](https://github.com/tauri-apps/wry): a native window holding WebKitGTK, which draws the page.
+The page's HTML, CSS, JS and fonts are compiled in. The editor is built on
+[CodeMirror 6](https://codemirror.net), whose bundle is kept in the repository.
+
+The page has the text being edited; Rust decides everything about files, folders, tabs and
+settings, in layers:
+
+```
+presentation    the window, the webview, the messages to and from the page,
+     |          and the page itself
+application     use cases: open, edit, save, tabs, notes and folders, settings
+     |
+domain          the rules: names, the tree and its moves, tabs. No I/O, no UI
+     ^
+infrastructure  note files, the atomic writer, the trash, the folder watcher,
+                the settings
+```
+
+Saving is atomic: the note is written in full to a new file, and only then takes the old one's
+place, so a crash leaves the old note or the new one, never half of each.
+
+## Development
+
+`REQUIREMENTS.md` says what Notebook does, `CLAUDE.md` how to work on it, `progress.csv` what is
+done and what is left, and `CHANGELOG.md` what changed. Every change is tested, its tests are
+proven by mutation testing, and the code is formatted and linted at pinned versions:
+`scripts/check.sh` runs all of it. Each crate has its reason in `Cargo.toml`.
+
+The npm packages are for development only, and nothing from them reaches the binary:
+
+| Package                       | Why                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `@biomejs/biome`              | Formats and lints the JS, CSS, HTML, JSON, Markdown and SVG.              |
+| `@stryker-mutator/core`       | Mutation testing of the page's JS modules.                                |
+| `@stryker-mutator/tap-runner` | Lets Stryker run the `node --test` suite, so no test framework is needed. |
+
+## License
+
+MIT; see `LICENSE`. CodeMirror is MIT, and the fonts, Literata, Inter and JetBrains Mono, are under
+the SIL Open Font License; their licenses are beside them.

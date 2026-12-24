@@ -107,6 +107,7 @@
   "status.word": "1 palavra",
   "cli.description": "Notas em Markdown, sempre formatadas.",
   "cli.options": "Opções",
+  "cli.option.foreground": "Continua preso ao terminal",
   "cli.option.help": "Mostra esta ajuda",
   "cli.option.version": "Mostra a versão",
   "cli.shortcuts": "Atalhos",

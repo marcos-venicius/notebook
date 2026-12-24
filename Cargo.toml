@@ -17,6 +17,9 @@ gio = "0.18.4"
 # (FR-56), and what lets the window come to the front on Wayland (FR-58).
 # Nothing new is compiled: tao already builds it.
 gtk = "0.18.2"
+# fork and setsid, to hand the terminal back right away (FR-59). Nothing new
+# is compiled: tao already builds it.
+libc = "0.2.192"
 # Tells when an open note changes on disk or the notes folder (FR-34,
 # FR-26), through inotify.
 notify = "8.2.2"

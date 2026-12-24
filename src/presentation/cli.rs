@@ -14,11 +14,15 @@ pub enum Command {
     /// Print the version and stop.
     Version,
     /// Open the window.
-    Open,
+    Open {
+        /// Whether to stay attached to the terminal.
+        foreground: bool,
+    },
 }
 
 /// The options, as `--help` lists them: the spelling and the text's key.
-const OPTIONS: [(&str, &str); 2] = [
+const OPTIONS: [(&str, &str); 3] = [
+    ("-f, --foreground", "cli.option.foreground"),
     ("-h, --help", "cli.option.help"),
     ("-V, --version", "cli.option.version"),
 ];
@@ -29,14 +33,16 @@ const OPTIONS: [(&str, &str); 2] = [
 ///
 /// The first argument that is not an option of Notebook's.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
-    match args.into_iter().next() {
-        None => Ok(Command::Open),
-        Some(argument) => match argument.as_str() {
-            "-h" | "--help" => Ok(Command::Help),
-            "-V" | "--version" => Ok(Command::Version),
-            _ => Err(argument),
-        },
+    let mut foreground = false;
+    for argument in args {
+        match argument.as_str() {
+            "-f" | "--foreground" => foreground = true,
+            "-h" | "--help" => return Ok(Command::Help),
+            "-V" | "--version" => return Ok(Command::Version),
+            _ => return Err(argument),
+        }
     }
+    Ok(Command::Open { foreground })
 }
 
 /// The `--help` text.
@@ -78,7 +84,14 @@ mod tests {
 
     #[test]
     fn reads_what_is_asked_for() {
-        assert_eq!(run(&[]), Ok(Command::Open));
+        assert_eq!(run(&[]), Ok(Command::Open { foreground: false }));
+        assert_eq!(run(&["-f"]), Ok(Command::Open { foreground: true }));
+        assert_eq!(
+            run(&["--foreground"]),
+            Ok(Command::Open { foreground: true })
+        );
+        assert_eq!(run(&["-f", "-h"]), Ok(Command::Help));
+        assert_eq!(run(&["-f", "--what"]), Err("--what".to_owned()));
         assert_eq!(run(&["-h"]), Ok(Command::Help));
         assert_eq!(run(&["--help", "--what"]), Ok(Command::Help));
         assert_eq!(run(&["-V"]), Ok(Command::Version));
@@ -93,6 +106,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].starts_with("notebook "));
         assert!(lines.contains(&"Options:"));
+        assert!(lines.contains(&"  -f, --foreground       Stay attached to the terminal"));
         assert!(lines.contains(&"  -h, --help             Show this help"));
         assert!(lines.contains(&"  Ctrl+N / Ctrl+T        New note"));
         assert!(lines.contains(&"  Ctrl+Shift+Z / Ctrl+Y  Redo"));

@@ -36,3 +36,6 @@ this file is the record of how it got there.
 - The status line shows the note's folder and name, and its word count.
 - Notebook opens as it was closed: the tabs, how each note was being read, the note manager and the
   size of the window. Opening it again while it is open brings its window to the front.
+- `notebook` hands the terminal back at once; `--foreground` keeps it attached.
+- `install.sh` builds and installs Notebook, with its icon and its entry in the launcher, and
+  `uninstall.sh` removes them, leaving your notes and settings alone.
