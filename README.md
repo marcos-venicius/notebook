@@ -25,6 +25,8 @@ See it at <https://marcos-venicius.github.io/notebook/>.
   you delete goes to the system's trash.
 - **Open a note by its name** (`Ctrl+Space`), with a preview, and **find** text in it (`Ctrl+F`),
   ignoring case and accents.
+- **Private notes.** Lock a note (`Alt+L`) and it stays out of sight, in its tab and in the preview,
+  until you type `unlock`. It hides the note from a shared screen; it does not encrypt the file.
 - **Zoom with no limit.** The text follows the width of the window and, from far away, flows into
   columns side by side, so that a whole note can be seen at once. A button gives the text the whole
   width of the window.

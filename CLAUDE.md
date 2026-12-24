@@ -4,9 +4,10 @@ Notes to you, in a future session. `REQUIREMENTS.md` says what Notebook must do;
 says how to work here. Read both before changing anything.
 
 Notebook is a minimalist desktop app for notes: Markdown syntax, always shown formatted. One
-Rust binary built on tao + wry, Linux only for now. Its siblings are `~/tools/csv-viewer`
-(`csview`), whose architecture and way of working it follows, and `~/tools/mark`. Look there
-first for anything this project needs (see "Reuse before you write").
+Rust binary built on tao + wry, Linux only for now. Its siblings are
+[csview](https://github.com/marcos-venicius/csview), whose architecture and way of working it
+follows, and [mark](https://github.com/marcos-venicius/mark). Look there first for anything this
+project needs (see "Reuse before you write").
 
 To try the binary, give it another `HOME` and `XDG_*` folders, so that the user's notes, settings
 and trash are never touched. `XDG_RUNTIME_DIR` is one of them: it has the socket that keeps
@@ -315,12 +316,12 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
 
 - **Search first.** Before writing a function, search this codebase for one that already does
   it, or does most of it, and extend that. Two functions that do the same thing is a bug.
-- **Then look at `~/tools/csv-viewer`.** It already solves, in the same stack: the layers, the
+- **Then look at [csview](https://github.com/marcos-venicius/csview).** It already solves, in the same stack: the layers, the
   window and webview setup, the custom protocol for embedded assets, tabs with state kept per
   tab, the Sereno themes, translations, settings, the shortcut table that feeds `--help` and
   the help panel, manual saving with an atomic writer, changes on disk, the app's own menus
   and dropdowns, the hooks, `scripts/check.sh` and `install.sh`.
-- **Then `~/tools/mark`**, for how it renders Markdown.
+- **Then [mark](https://github.com/marcos-venicius/mark)**, for how it renders Markdown.
 - Copy and adapt; do not depend on either crate. Tell the user what you took from where.
 - **Then use a well-known crate** for a solved problem (Markdown parsing, file watching)
   instead of hand-rolling it, subject to the dependency rule above.
