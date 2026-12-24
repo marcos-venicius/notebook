@@ -133,6 +133,9 @@ function settled(run, wait) {
 
 /** The status line (FR-39): where the note is, and its words or its zoom. */
 function drawStatus() {
+  if (!active) {
+    return;
+  }
   const { folder, name } = active;
   $("status-name").textContent = [...folder.split("/").filter(Boolean), name].join(" / ");
   if (editor.zoom === 0) {
@@ -225,6 +228,8 @@ const replies = {
   opened({ id, text }) {
     editor.open(id, text);
     fail(id, undefined);
+    // The tabs may have come first, and the words were counted before the text.
+    laterStatus();
   },
   not_opened({ path, reason }) {
     const name = path.split("/").at(-1);
