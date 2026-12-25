@@ -1,18 +1,20 @@
-// The first run: where to keep the notes (FR-21).
+// The first run: where to keep the notes (FR-21), and importing them (FR-76).
 
 const $ = (id) => document.getElementById(id);
 
 export class Welcome {
   /**
    * @param {(key: string, values?: object) => string} t
-   * @param {(folder: string) => void} use told the folder, as it was written
+   * @param {{ use: (folder: string) => void, bringIn: (folder: string) => void }} actions
+   *   told the folder, as it was written: to use it, and to import to it
    */
-  constructor(t, use) {
+  constructor(t, { use, bringIn }) {
     this.t = t;
     $("welcome").addEventListener("submit", (event) => {
       event.preventDefault();
       use($("welcome-folder").value);
     });
+    $("welcome-import").addEventListener("click", () => bringIn($("welcome-folder").value));
     $("welcome-folder").addEventListener("input", () => this.say(""));
   }
 

@@ -32,6 +32,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/bar.js", JS, include_bytes!("page/dom/bar.js")),
     ("/dom/blocks.js", JS, include_bytes!("page/dom/blocks.js")),
     ("/dom/closing.js", JS, include_bytes!("page/dom/closing.js")),
+    (
+        "/dom/conflicts.js",
+        JS,
+        include_bytes!("page/dom/conflicts.js"),
+    ),
     ("/dom/editor.js", JS, include_bytes!("page/dom/editor.js")),
     ("/dom/manager.js", JS, include_bytes!("page/dom/manager.js")),
     ("/dom/marked.js", JS, include_bytes!("page/dom/marked.js")),
@@ -106,6 +111,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ),
     ("/lib/table.js", JS, include_bytes!("page/lib/table.js")),
     ("/lib/tabs.js", JS, include_bytes!("page/lib/tabs.js")),
+    (
+        "/lib/transfer.js",
+        JS,
+        include_bytes!("page/lib/transfer.js"),
+    ),
     ("/lib/tree.js", JS, include_bytes!("page/lib/tree.js")),
     ("/dom/columns.js", JS, include_bytes!("page/dom/columns.js")),
     ("/dom/helix.js", JS, include_bytes!("page/dom/helix.js")),
@@ -210,6 +220,11 @@ pub fn shell(language: Language, theme: Theme, nonce: &str) -> String {
             &format!("id=\"shortcuts\">{}<", script_safe(shortcuts::SOURCE)),
             1,
         )
+        .replacen(
+            "<span>VERSION</span>",
+            concat!("<span>", env!("CARGO_PKG_VERSION"), "</span>"),
+            1,
+        )
 }
 
 /// The names of each block in every language, as JSON: whichever the
@@ -295,6 +310,14 @@ mod tests {
         let page = shell(Language::PtBr, Theme::SerenoDark, "abc");
         assert!(page.contains("<html lang=\"pt-BR\" data-theme=\"sereno-dark\">"));
         assert_eq!(strings(&page)["note.untitled"], "Sem título");
+    }
+
+    #[test]
+    fn the_shell_carries_the_version() {
+        let page = shell(Language::EnUs, Theme::System, "abc");
+        let version = concat!("<span>", env!("CARGO_PKG_VERSION"), "</span></p>");
+        assert_eq!(page.matches(version).count(), 1);
+        assert!(!page.contains("VERSION"));
     }
 
     #[test]

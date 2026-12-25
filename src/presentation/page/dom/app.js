@@ -4,11 +4,13 @@
 
 import { translator } from "../lib/i18n.js";
 import { actionOf, keysOf } from "../lib/shortcuts.js";
+import { outcome } from "../lib/transfer.js";
 import { wordsIn } from "../lib/words.js";
 import { percentOf, wheelSteps } from "../lib/zoom.js";
 import { Ask } from "./ask.js";
 import { Bar } from "./bar.js";
 import { CloseQuestion } from "./closing.js";
+import { Conflicts } from "./conflicts.js";
 import { Editor, Preview } from "./editor.js";
 import { FindBar } from "./find.js";
 import { Gate } from "./gate.js";
@@ -147,10 +149,20 @@ const opener = new Opener(t, compare, {
     }
   },
 });
-const welcome = new Welcome(t, (folder) => send({ type: "use_folder", folder }));
+const conflicts = new Conflicts(t, (choices) => send({ type: "import_answer", choices }));
+const welcome = new Welcome(t, {
+  use: (folder) => send({ type: "use_folder", folder }),
+  bringIn: (folder) => send({ type: "import", folder }),
+});
 
 const settings = new SettingsScreen(t, send);
 const help = new HelpScreen(t, shortcuts);
+
+/** The dialogs that open over the app, but for the question about closing. */
+const modals = [conflicts, ask, opener, settings, help];
+
+/** Says how an export or an import went. */
+const tell = (reply) => ask.ask(outcome(t, reply), () => {});
 
 /** Calls `run` once, `wait` milliseconds after the last time it was asked for. */
 function settled(run, wait) {
@@ -229,14 +241,14 @@ function fail(id, text) {
 }
 
 const replies = {
-  settings({ language, theme, helix, strings }) {
+  settings({ language, chosen, theme, helix, strings }) {
     const root = document.documentElement;
     if (theme === "system") {
       delete root.dataset.theme;
     } else {
       root.dataset.theme = theme;
     }
-    settings.draw({ language, theme, helix: helix ? "on" : "off" });
+    settings.draw({ language: chosen, theme, helix: helix ? "on" : "off" });
     editor.helix.use(helix);
     if (strings) {
       translate = translator(strings);
@@ -317,7 +329,21 @@ const replies = {
   },
   not_text: ({ id }) => fail(id, t("bar.not_text")),
   on_disk: ({ id, text }) => editor.onDisk(id, text),
-  closing: ({ notes }) => closing.ask(notes),
+  closing({ notes, exporting }) {
+    // Nothing else may stand before the question.
+    for (const modal of modals) {
+      modal.hide();
+    }
+    closing.ask(notes, exporting);
+  },
+  exported: tell,
+  not_exported: tell,
+  conflicts: ({ files }) => conflicts.ask(files),
+  imported(reply) {
+    setWide(reply.wide);
+    tell(reply);
+  },
+  not_imported: tell,
 };
 window.notebook = (reply) => replies[reply.type](reply);
 
@@ -338,6 +364,7 @@ const actions = {
   },
   save: () => send({ type: "save", id: active.id, text: editor.textToSave(active.id) }),
   close: () => send({ type: "close_tab", id: active.id }),
+  quit: () => send({ type: "quit" }),
   next: () => strip.step(1),
   previous: () => strip.step(-1),
   find: () => gate.open || find.show(),
@@ -352,7 +379,7 @@ const actions = {
 const REPEATED = ["next", "previous", "zoom_in", "zoom_out"];
 $("tabs-new").addEventListener("click", actions.new);
 // Every box that scrolls, but the notes, does it by code (dom/scroller.js).
-for (const id of ["tree", "blocks", "opener-found"]) {
+for (const id of ["tree", "blocks", "opener-found", "conflicts-list"]) {
   scroller($(id));
 }
 for (const dialog of document.querySelectorAll(".dialog")) {
@@ -400,11 +427,10 @@ document.addEventListener(
     if (action) {
       event.preventDefault();
       event.stopPropagation();
-      if (
-        active &&
-        ![closing, ask, opener, settings, help].some((modal) => modal.open) &&
-        !(event.repeat && !REPEATED.includes(action))
-      ) {
+      // As the window's button, it closes whatever is open (FR-74).
+      const isFree =
+        action === "quit" || (active && ![closing, ...modals].some(({ open }) => open));
+      if (isFree && !(event.repeat && !REPEATED.includes(action))) {
         actions[action]();
       }
     }

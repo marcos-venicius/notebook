@@ -766,8 +766,48 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   border-top: 1px solid var(--edge);
 }
 
+/* One of a few, side by side. */
+.choices {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+.choices label {
+  flex: 1;
+}
+
+/* The choice itself: the button of the system is only out of sight. */
+.choices input {
+  position: absolute;
+  opacity: 0;
+}
+
+.choices span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border-radius: 5px;
+}
+
+.choices span:hover {
+  background: var(--strong);
+}
+
+.choices input:checked + span {
+  background: var(--selection);
+  font-weight: 600;
+}
+
+.choices input:focus-visible + span {
+  outline: 2px solid var(--accent);
+}
+
 /* The first run (FR-21): nothing else is there yet. */
-.welcoming > :not(#welcome) {
+.welcoming > :not(#welcome, .modal) {
   display: none;
 }
 
@@ -812,6 +852,21 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   min-height: 1.5em;
   margin: 0;
   color: var(--warning);
+}
+
+#welcome-other {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+  color: var(--soft);
+}
+
+#welcome-import {
+  height: 36px;
+  padding: 0 16px;
 }
 
 /* What there is to say of the note on screen: it changed on disk (FR-34), or
@@ -901,6 +956,11 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 .dialog .buttons button {
   height: 36px;
   padding: 0 16px;
+  white-space: nowrap;
+}
+
+#closing .dialog {
+  width: min(460px, calc(100vw - 32px));
 }
 
 /* Opening a note by name (FR-25). */
@@ -1015,7 +1075,8 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   margin: 0;
 }
 
-#settings fieldset {
+#settings fieldset,
+#conflicts fieldset {
   min-width: 0;
   margin: 18px 0 0;
   padding: 0;
@@ -1023,6 +1084,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 }
 
 #settings legend,
+#conflicts legend,
 #settings-form label {
   display: block;
   margin-bottom: 6px;
@@ -1032,45 +1094,6 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 
 #settings-form {
   margin-top: 18px;
-}
-
-#settings .choices {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-}
-
-#settings .choices label {
-  flex: 1;
-}
-
-/* The choice itself: the button of the system is only out of sight. */
-#settings .choices input {
-  position: absolute;
-  opacity: 0;
-}
-
-#settings .choices span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  border-radius: 5px;
-}
-
-#settings .choices span:hover {
-  background: var(--strong);
-}
-
-#settings .choices input:checked + span {
-  background: var(--selection);
-  font-weight: 600;
-}
-
-#settings .choices input:focus-visible + span {
-  outline: 2px solid var(--accent);
 }
 
 #settings .buttons {
@@ -1090,6 +1113,45 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
 
 #settings-said.problem {
   color: var(--warning);
+}
+
+#settings fieldset button {
+  flex: 1;
+}
+
+#settings-version {
+  margin-top: 18px;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* The files of an import that have another in their place (FR-76). */
+#conflicts .dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, calc(100vw - 32px));
+}
+
+#conflicts legend {
+  overflow-wrap: anywhere;
+}
+
+/* Its bar goes beside the choices, not over them. */
+#conflicts-list {
+  flex: 1;
+  min-height: 0;
+  margin-right: -14px;
+  padding-right: 14px;
+  overflow: hidden;
+}
+
+#conflicts-all {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
+}
+
+#conflicts-all[hidden] {
+  display: none;
 }
 
 /* The help (FR-44): the subjects beside what the one picked has. */

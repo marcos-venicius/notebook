@@ -17,6 +17,7 @@ use notebook::infrastructure::note_files::NoteFiles;
 use notebook::infrastructure::toml_store::TomlStore;
 use notebook::infrastructure::watcher::Watcher;
 use notebook::infrastructure::xdg;
+use notebook::infrastructure::zip_archive::ZipFiles;
 use notebook::presentation::cli::{self, Command};
 use notebook::presentation::i18n::Strings;
 use notebook::presentation::session::{Session, Watched};
@@ -123,7 +124,7 @@ fn main() -> ExitCode {
     let untitled = strings.text("note.untitled").to_owned();
     let desk = Desk::new(NoteFiles, folder, untitled);
     let memory = TomlStore::<State>::new(kept.join("state.toml"));
-    let session = Session::new(desk, settings, memory, system, home);
+    let session = Session::new(desk, settings, memory, ZipFiles, system, home);
     match window::run(session, watch, on_asked) {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {

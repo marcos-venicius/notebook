@@ -124,6 +124,10 @@
         <button class="primary" type="submit" data-i18n="welcome.use"></button>
       </div>
       <p id="welcome-error" role="alert"></p>
+      <div id="welcome-other">
+        <span data-i18n="welcome.other"></span>
+        <button id="welcome-import" class="secondary" type="button" data-i18n="settings.import"></button>
+      </div>
     </form>
     <div id="menu" role="menu" hidden></div>
     <div id="blocks" role="listbox" data-i18n-label="blocks.label" hidden></div>
@@ -155,8 +159,8 @@
     </div>
     <div id="closing" class="modal" hidden>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="closing-title" aria-describedby="closing-text">
-        <!-- biome-ignore lint/a11y/useHeadingContent: app.js fills it from the translation files -->
-        <h2 id="closing-title" data-i18n="close.title"></h2>
+        <!-- biome-ignore lint/a11y/useHeadingContent: dom/closing.js fills it -->
+        <h2 id="closing-title"></h2>
         <p id="closing-text"></p>
         <ul id="closing-notes"></ul>
         <div class="buttons">
@@ -180,6 +184,8 @@
           <div class="choices">
             <label><input type="radio" name="language" value="en-US" /><span>English</span></label>
             <label><input type="radio" name="language" value="pt-BR" /><span>Português</span></label>
+            <!-- biome-ignore lint/a11y/noLabelWithoutControl: its text comes from the translation files -->
+            <label><input type="radio" name="language" value="system" /><span data-i18n="settings.system"></span></label>
           </div>
         </fieldset>
         <fieldset>
@@ -211,6 +217,27 @@
           </div>
           <p id="settings-said" role="status"></p>
         </form>
+        <fieldset>
+          <legend data-i18n="settings.transfer"></legend>
+          <div class="buttons">
+            <button id="settings-export" class="secondary" type="button" data-i18n="settings.export"></button>
+            <button id="settings-import" class="secondary" type="button" data-i18n="settings.import"></button>
+          </div>
+        </fieldset>
+        <p id="settings-version"><span data-i18n="app.name"></span> <span>VERSION</span></p>
+      </div>
+    </div>
+    <div id="conflicts" class="modal" hidden>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="conflicts-title" aria-describedby="conflicts-text">
+        <!-- biome-ignore lint/a11y/useHeadingContent: app.js fills it from the translation files -->
+        <h2 id="conflicts-title" data-i18n="conflicts.title"></h2>
+        <p id="conflicts-text" data-i18n="conflicts.text"></p>
+        <div id="conflicts-all"></div>
+        <div id="conflicts-list"></div>
+        <div class="buttons">
+          <button class="secondary" type="button" data-close data-i18n="close.cancel"></button>
+          <button id="conflicts-import" class="primary" type="button" data-i18n="import.accept"></button>
+        </div>
       </div>
     </div>
     <div id="help" class="modal" hidden>

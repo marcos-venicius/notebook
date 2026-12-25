@@ -36,6 +36,8 @@
   "features.tables.text": "Tab vai de célula em célula, um + adiciona linha ou coluna, e o botão direito insere, alinha ou exclui.",
   "features.tables.title": "Tabelas para escrever dentro",
   "features.title": "Tudo de que uma nota precisa, e pouco mais",
+  "features.transfer.text": "Exporte as notas, as pastas e os ajustes em um só arquivo zip e importe em outro lugar. O que for diferente lá é perguntado, arquivo por arquivo.",
+  "features.transfer.title": "De mudança para outra máquina",
   "features.zoom.text": "O texto acompanha a janela e, de longe, se divide em colunas lado a lado, para você ver a nota inteira de uma vez.",
   "features.zoom.title": "Zoom sem limite",
   "footer.fonts": "Composto em Inter, Literata e JetBrains Mono. Nada nesta página é buscado de outro lugar.",

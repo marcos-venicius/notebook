@@ -59,6 +59,7 @@ Tabs:
   Close the tab: [Ctrl+W]
   Next or previous tab: [Ctrl+Tab] [Ctrl+Shift+Tab]
   Change the order: [drag]
+  Close Notebook: [Ctrl+Q]
   When the app opens again:
   One window:
 Saving:
@@ -102,6 +103,8 @@ Settings and files:
   Settings: [Ctrl+,]
   This help: [F1]
   Changing the notes folder:
+  Exporting:
+  Importing:
   Markdown that the app does not format:
   Where the settings are: [~/.config/notebook/config.toml]
 `;

@@ -3,6 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::transfer::Profile;
+
 /// A value kept between runs, such as the settings.
 pub trait Store<T> {
     /// The value, or its default when there is none that can be read.
@@ -34,7 +36,8 @@ pub trait NoteStore {
     /// When it cannot be read.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 
-    /// Puts `bytes` in place of the note at `path`, all or nothing (FR-33).
+    /// Puts `bytes` in place of the note at `path`, all or nothing (FR-33),
+    /// making the folders it is in.
     ///
     /// # Errors
     ///
@@ -78,4 +81,65 @@ pub trait NoteStore {
     ///
     /// When it cannot be sent; it is then where it was.
     fn trash(&self, path: &Path) -> io::Result<()>;
+}
+
+/// A file or a folder in an export.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Packed {
+    /// Its path from the notes folder.
+    pub path: String,
+    /// What the file holds; none for a folder.
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// Why an export could not be read.
+#[derive(Debug)]
+pub enum ArchiveError {
+    /// It is no export of Notebook.
+    Foreign,
+    /// A newer version of Notebook made it, in a way this one does not know.
+    Newer,
+    /// The disk refused something.
+    Failed(io::Error),
+}
+
+impl From<io::Error> for ArchiveError {
+    fn from(error: io::Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// The one file that an export is (FR-75).
+pub trait Archive {
+    /// Writes `profile` and `items` to the file `to`, all or nothing.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written, or one of the `items` is an error; what was
+    /// at `to` is then as it was.
+    fn pack(
+        &self,
+        to: &Path,
+        profile: &Profile,
+        items: &mut dyn Iterator<Item = io::Result<Packed>>,
+    ) -> io::Result<()>;
+
+    /// The profile in the export `from`.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read, or is no export this version knows.
+    fn profile(&self, from: &Path) -> Result<Profile, ArchiveError>;
+
+    /// Gives each file and folder in the export `from` to `each`, stopping at
+    /// the first error.
+    ///
+    /// # Errors
+    ///
+    /// As [`Archive::profile`], and those of `each`.
+    fn unpack(
+        &self,
+        from: &Path,
+        each: &mut dyn FnMut(Packed) -> io::Result<()>,
+    ) -> Result<(), ArchiveError>;
 }

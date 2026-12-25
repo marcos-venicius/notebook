@@ -32,6 +32,8 @@ See it at <https://marcos-venicius.github.io/notebook/>.
   width of the window.
 - **Helix keys**, off until you turn them on in the settings: NORMAL, INSERT and SELECT modes, with a short
   list of motions.
+- **Export and import.** One zip file takes your notes, their folders and your settings to another
+  machine. What differs there is asked about, file by file.
 - **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
 - **Nothing in a file is lost.** Markdown that Notebook does not format, such as images, shows as
   text and is written back as it was. A note changed by another program offers to reload.
@@ -81,6 +83,7 @@ has a search. The shortcuts used most:
 | `Ctrl+D` / `Ctrl+U`            | Half a screen down / up      |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / back to 100% |
 | `Alt+W`                        | Full width                   |
+| `Ctrl+Q`                       | Close Notebook               |
 | `Ctrl+,` / `F1`                | Settings / help              |
 
 `notebook --help` lists all of them. `notebook` hands the terminal back at once; `--foreground` keeps
@@ -107,7 +110,7 @@ application     use cases: open, edit, save, tabs, notes and folders, settings
 domain          the rules: names, the tree and its moves, tabs. No I/O, no UI
      ^
 infrastructure  note files, the atomic writer, the trash, the folder watcher,
-                the settings
+                the settings, the zip of an export
 ```
 
 Saving is atomic: the note is written in full to a new file, and only then takes the old one's

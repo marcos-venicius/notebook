@@ -27,6 +27,13 @@ export class SettingsScreen extends Modal {
       send({ type: "use_folder", folder: $("settings-folder").value });
     });
     $("settings-folder").addEventListener("input", () => this.say(""));
+    for (const type of ["export", "import"]) {
+      $(`settings-${type}`).addEventListener("click", () => {
+        // What is asked and said next shows over the notes.
+        this.hide();
+        send({ type });
+      });
+    }
   }
 
   show() {

@@ -15,6 +15,19 @@ use std::path::{Path, PathBuf};
 /// When the folder cannot be created or the file cannot be written or
 /// renamed. The temporary file is removed on failure.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fill_atomically(path, |file| file.write_all(bytes))
+}
+
+/// As [`write_atomically`], with what `write` writes.
+///
+/// # Errors
+///
+/// As [`write_atomically`], and when `write` fails; the file at `path` is then
+/// as it was.
+pub fn fill_atomically(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let folder = folder_of(&target);
     fs::create_dir_all(folder)?;
@@ -25,7 +38,7 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Ok(existing) = fs::metadata(&target) {
         fs::set_permissions(&temporary.0, existing.permissions())?;
     }
-    file.write_all(bytes)?;
+    write(&mut file)?;
     file.sync_all()?;
     fs::rename(&temporary.0, &target)?;
     // The rename itself is safe on the disk once the folder is; a folder

@@ -19,6 +19,9 @@ pub enum Closing {
     Tab(u64),
     /// Notebook, with every tab.
     App,
+    /// Nothing: an export takes what is on disk, so it asks about unsaved
+    /// changes as closing does (FR-75).
+    Export,
 }
 
 /// What the user said about the unsaved changes of what is being closed
@@ -41,9 +44,9 @@ pub enum Closed {
     Yes(Closing),
     /// Nothing closed.
     No,
-    /// Nothing closed yet: these tabs have unsaved changes, and the user is
-    /// to say what becomes of them.
-    Ask(Vec<u64>),
+    /// Nothing closed yet: these tabs of it have unsaved changes, and the user
+    /// is to say what becomes of them.
+    Ask(Closing, Vec<u64>),
     /// Nothing closed, because the note in this tab could not be saved.
     Failed(u64, SaveError),
 }
@@ -260,7 +263,7 @@ impl<S: NoteStore> Desk<S> {
             return self.finish(what);
         }
         self.closing = Some(what);
-        Closed::Ask(pending)
+        Closed::Ask(what, pending)
     }
 
     /// Does as the user said about what is being closed, with the text of
@@ -306,7 +309,10 @@ impl<S: NoteStore> Desk<S> {
     fn pending(&self, what: Closing) -> Vec<u64> {
         self.tabs
             .iter()
-            .filter(|tab| what == Closing::App || what == Closing::Tab(tab.id()))
+            .filter(|tab| match what {
+                Closing::Tab(id) => tab.id() == id,
+                Closing::App | Closing::Export => true,
+            })
             .filter(|tab| tab.content.modified)
             .map(Tab::id)
             .collect()
@@ -475,8 +481,12 @@ mod tests {
     fn unsaved_changes_are_asked_about() {
         let store = Memory::default();
         let mut desk = pending(&store);
-        assert!(matches!(desk.close(Closing::App), Closed::Ask(asked) if asked == [1, 3]));
-        assert!(matches!(desk.close(Closing::Tab(3)), Closed::Ask(asked) if asked == [3]));
+        assert!(
+            matches!(desk.close(Closing::App), Closed::Ask(Closing::App, asked) if asked == [1, 3])
+        );
+        assert!(
+            matches!(desk.close(Closing::Tab(3)), Closed::Ask(Closing::Tab(3), asked) if asked == [3])
+        );
         assert_eq!(ids(&desk), [1, 2, 3]);
     }
 

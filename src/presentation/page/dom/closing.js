@@ -22,13 +22,15 @@ export class CloseQuestion extends Modal {
     }
   }
 
-  /** Asks about `notes`, those with unsaved changes. */
-  ask(notes) {
+  /** Asks about `notes`, those with unsaved changes, before closing or `exporting` them. */
+  ask(notes, exporting) {
     const question = closeQuestion(
       this.t,
       notes.map(({ name }) => name),
+      exporting,
     );
     this.ids = notes.map(({ id }) => id);
+    $("closing-title").textContent = question.title;
     $("closing-text").textContent = question.text;
     $("closing-notes").hidden = question.list.length === 0;
     $("closing-notes").replaceChildren(

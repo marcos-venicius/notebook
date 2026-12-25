@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::ports::{Listed, NoteStore, Store};
+use super::ports::{Archive, ArchiveError, Listed, NoteStore, Packed, Store};
+use super::transfer::Profile;
 use crate::domain::places::moved;
 
 /// Notes in memory, which can refuse to be read and written.
@@ -177,6 +178,87 @@ impl<T: Clone> Store<T> for &Kept<T> {
         }
         *self.value.borrow_mut() = value.clone();
         self.writes.set(self.writes.get() + 1);
+        Ok(())
+    }
+}
+
+/// An export in memory.
+#[derive(Debug, Clone, Default)]
+pub struct Parcel {
+    pub profile: Profile,
+    /// Its files and folders; one with no bytes is a folder.
+    pub items: Vec<(String, Option<Vec<u8>>)>,
+}
+
+impl Parcel {
+    /// Files with what they hold; a name that ends with `/` is of a folder.
+    #[must_use]
+    pub fn of(files: &[(&str, &str)]) -> Self {
+        let item = |&(path, text): &(&str, &str)| match path.strip_suffix('/') {
+            Some(folder) => (folder.to_owned(), None),
+            None => (path.to_owned(), Some(text.as_bytes().to_vec())),
+        };
+        Self {
+            profile: Profile::default(),
+            items: files.iter().map(item).collect(),
+        }
+    }
+}
+
+/// Exports in memory, by their paths. One that is not there is no export, and
+/// one can be cut short.
+#[derive(Debug, Default)]
+pub struct Parcels {
+    pub kept: RefCell<BTreeMap<PathBuf, Parcel>>,
+    /// After how many items reading fails, when it does.
+    pub cut: Cell<Option<usize>>,
+}
+
+impl Parcels {
+    #[must_use]
+    pub fn with(path: &str, parcel: Parcel) -> Self {
+        let parcels = Self::default();
+        parcels.kept.borrow_mut().insert(path.into(), parcel);
+        parcels
+    }
+
+    fn get(&self, path: &Path) -> Result<Parcel, ArchiveError> {
+        let kept = self.kept.borrow();
+        kept.get(path).cloned().ok_or(ArchiveError::Foreign)
+    }
+}
+
+impl Archive for &Parcels {
+    fn pack(
+        &self,
+        to: &Path,
+        profile: &Profile,
+        items: &mut dyn Iterator<Item = io::Result<Packed>>,
+    ) -> io::Result<()> {
+        let items = items.map(|item| item.map(|item| (item.path, item.bytes)));
+        let parcel = Parcel {
+            profile: profile.clone(),
+            items: items.collect::<io::Result<_>>()?,
+        };
+        self.kept.borrow_mut().insert(to.to_owned(), parcel);
+        Ok(())
+    }
+
+    fn profile(&self, from: &Path) -> Result<Profile, ArchiveError> {
+        Ok(self.get(from)?.profile)
+    }
+
+    fn unpack(
+        &self,
+        from: &Path,
+        each: &mut dyn FnMut(Packed) -> io::Result<()>,
+    ) -> Result<(), ArchiveError> {
+        for (index, (path, bytes)) in self.get(from)?.items.into_iter().enumerate() {
+            if self.cut.get() == Some(index) {
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
+            }
+            each(Packed { path, bytes })?;
+        }
         Ok(())
     }
 }

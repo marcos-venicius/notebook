@@ -60,13 +60,21 @@ impl<S: NoteStore> Desk<S> {
     #[must_use]
     pub fn tree(&self) -> Vec<Entry> {
         let mut entries = Vec::new();
-        self.walk("", &mut Vec::new(), &mut entries);
+        let is_note = |name: &str| note_name(name).is_some();
+        self.walk("", is_note, &mut Vec::new(), &mut entries);
         entries
     }
 
-    /// Lists the folder at `path`, inside the folders `above`, and says
-    /// whether it holds something that does not show.
-    fn walk(&self, path: &str, above: &mut Vec<PathBuf>, entries: &mut Vec<Entry>) -> bool {
+    /// Lists the folder at `path`, inside the folders `above`, with the files
+    /// whose name `is_wanted`, and says whether it holds something else. What
+    /// is hidden is never wanted.
+    pub(super) fn walk(
+        &self,
+        path: &str,
+        is_wanted: fn(&str) -> bool,
+        above: &mut Vec<PathBuf>,
+        entries: &mut Vec<Entry>,
+    ) -> bool {
         let place = self.folder.join(path);
         let real = self.store.real(&place);
         // A link to a folder it is in would go on for ever.
@@ -76,7 +84,7 @@ impl<S: NoteStore> Desk<S> {
         above.push(real);
         let mut others = false;
         for listed in self.store.list(&place).unwrap_or_default() {
-            if !shows(&listed.name) || !(listed.folder || note_name(&listed.name).is_some()) {
+            if !shows(&listed.name) || !(listed.folder || is_wanted(&listed.name)) {
                 others = true;
                 continue;
             }
@@ -92,7 +100,7 @@ impl<S: NoteStore> Desk<S> {
                 others: false,
             });
             if listed.folder {
-                entries[at].others = self.walk(&path, above, entries);
+                entries[at].others = self.walk(&path, is_wanted, above, entries);
             }
         }
         above.pop();

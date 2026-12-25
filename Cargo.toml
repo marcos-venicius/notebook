@@ -30,6 +30,11 @@ serde_json = "1.0.151"
 toml = "1.1.5"
 # The window and its event loop (NFR-01), the same as csview and mark.
 tao = "0.37.0"
+# Reads and writes the zip of an export (FR-75, FR-76). Only its deflate, in
+# Rust, is on.
+zip = { version = "9.10.1", default-features = false, features = [
+  "deflate-flate2-zlib-rs",
+] }
 # The webview inside the window, which draws the page (NFR-01).
 wry = "0.56.1"
 

@@ -13,6 +13,7 @@
   { "id": "zoom_out", "keys": ["Ctrl+-"] },
   { "id": "zoom_reset", "keys": ["Ctrl+0"] },
   { "id": "wide", "keys": ["Alt+W"] },
+  { "id": "quit", "keys": ["Ctrl+Q"] },
   { "id": "settings", "keys": ["Ctrl+,"] },
   { "id": "help", "keys": ["F1"] },
   { "id": "bold", "keys": ["Ctrl+B"], "note": true },

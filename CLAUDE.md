@@ -306,6 +306,12 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   `questions.js` what is offered; `page/dom/manager.js` only places the rows and listens.
   After a change, Rust answers with what was done, then the new list, then the tabs, in that order,
   since each is read with the one before it already known.
+- **How exporting and importing work**: `application/transfer.rs` decides what goes, what comes in and
+  under which name, one file in memory at a time, through the port `Archive`;
+  `infrastructure/zip_archive.rs` is the zip. An import reads the zip three times: to refuse one
+  that is not fit, before anything changes; to find the conflicts; and to bring the files in. The
+  zip has a format version of its own, to raise only when an older Notebook would import it wrongly.
+  The system's file dialog is GTK's native one, opened by `window.rs`.
 - **How the website is built**: `docs/` is csview's site adapted. `docs/lib/page.test.js` holds it to the
   app: version, shortcuts, palettes, fonts, translations. The note that writes itself is in the
   HTML whole; `docs/lib/writing.js` says what shows at each key and `docs/dom/demo.js` draws it. After

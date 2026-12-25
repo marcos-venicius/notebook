@@ -292,6 +292,9 @@ They work as in `csview`:
   - Cancel and `Esc` close nothing. If a save fails, nothing closes, the note stays pending and its
     tab is shown;
   - saving a new note from here names it as `Ctrl+S` does (FR-32).
+- **FR-74** `Ctrl+Q` closes Notebook as the window's close button does, with the question of FR-55
+  when there are unsaved changes. Like that button, it works with a dialog open and on the first
+  run: any other dialog closes before the question shows.
 - **FR-32** `Ctrl+N` opens a new note. Its first `Ctrl+S` asks nothing: it saves the note at the
   root of the notes folder as "Untitled" ("Sem título" in pt-BR), then "Untitled 2",
   "Untitled 3" and so on, taking the lowest number free. The name of a note that is open counts as
@@ -345,12 +348,14 @@ They work as in `csview`:
 - **FR-41** Two themes, **Sereno Light** and **Sereno Dark**, with the same palettes as `csview`.
   The setting also offers "System", which follows the desktop's light or dark preference and
   is the default.
-- **FR-42** The interface is in en-US or pt-BR. By default it follows the system's language, and
-  uses en-US when that is neither. All its text comes from one translation file per language.
+- **FR-42** The interface is in en-US or pt-BR. The setting also offers "System", which follows the
+  system's language, uses en-US when that is neither, and is the default. All its text comes from
+  one translation file per language.
 - **FR-43** Settings (`Ctrl+,`): language, theme, the keys of Helix (FR-46), which are off by
-  default, and notes folder. Changes apply at once.
+  default, notes folder, export (FR-75) and import (FR-76). Changes apply at once.
   The folder is typed, as in the first run (FR-21), and is created when it does not exist. Changing
-  it moves nothing, and the notes already open keep their tabs.
+  it moves nothing, and the notes already open keep their tabs. At the bottom is the version of
+  Notebook.
 - **FR-44** **Help.** `F1`, or the help button beside the settings, opens a dialog in the format of
   `csview`'s, which explains the whole app and not only its shortcuts:
   - on the left, a search field and the subjects, each with its number of entries: Writing, Blocks
@@ -387,6 +392,36 @@ They work as in `csview`:
   shows the options and the shortcuts, and `notebook --version` (`-V`) the version, in the
   language of the interface. Any other argument is an error.
 
+- **FR-75** **Export.** "Export…" in the settings writes one zip file, where the system's file dialog
+  says, to be imported in another machine.
+  - It has the notes folder as it is on disk: notes, folders, empty ones too, and any other file,
+    such as images. Hidden files and folders stay out, as does what has a name that is not text, and
+    the zip itself when it is written there. What a link leads to goes in its place.
+  - It has the theme, the language, which may be "System", the keys of Helix, full width and which
+    notes are locked. The place of the notes folder, the tabs and the window's size stay out, since
+    they are of each machine. Locked notes go as they are: the lock is no encryption (FR-70).
+  - With unsaved changes, it asks first, listing the notes: Cancel, Export without them, which takes
+    what is on disk, or Save and export.
+  - The zip is written whole or not at all: when something cannot be read or written, a dialog says
+    why and a file that was there stays as it was.
+  - Inside, `notebook.toml` has the settings and the version of the format, and `notes/` the folder.
+- **FR-76** **Import.** "Import…" in the settings, and on the first run, brings in what FR-75 wrote. On
+  the first run, the notes go to the folder written in the field, which is then the notes folder.
+  - What the zip has joins what is in the notes folder: folders of the same name become one, and
+    nothing that is only here is touched. A file that is the same here is left alone.
+  - For each file that is here with something else in it, a dialog asks what to do: **Replace**,
+    which sends the one here to the system's trash, **Keep both**, which brings the other in under
+    the first name free ("Ideas 2"), or **Keep the current one**. "Keep both" starts chosen, and
+    with several files one choice can be given to all. Cancel imports nothing.
+  - A folder is never replaced: when one side has a folder and the other a file of the same name,
+    what comes in gets the first name free.
+  - The settings of the zip take the place of the current ones. A note that comes in, or is the same
+    here, is locked if it was; importing never unlocks a note that stays here.
+  - An open note that is replaced shows what came in or, with unsaved changes, the bar of FR-34.
+  - A file that is not an export of Notebook, or is of a newer version of the format, is refused
+    with nothing changed. When the disk refuses something midway, a dialog says why; what already
+    came in stays, and importing again goes on from there.
+
 ### Shortcuts
 
 | Shortcut                              | Action                           |
@@ -412,6 +447,7 @@ They work as in `csview`:
 | `Ctrl+F`                              | Find in the note                 |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0`        | Zoom in / out / back to 100%     |
 | `Alt+W`                               | Full width                       |
+| `Ctrl+Q`                              | Close Notebook                   |
 | `Ctrl+,`                              | Settings                         |
 | `F1`                                  | Help                             |
 | `j` / `k` or `↓` / `↑`                | In the manager: down / up        |

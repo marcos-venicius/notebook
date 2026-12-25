@@ -47,3 +47,9 @@ M12,feature,"Private notes: lock and unlock, the lock in tabs and in the manager
 M12,feature,"Private notes: hidden in the preview, and in the tab until unlock is typed",FR-70,done,fd4f72c
 M12,website,"The site shows what M12 brings: tabs, file icons, keys and private notes","FR-64, FR-65",done,ce4266f
 M13,ci,"Pushing a version tag publishes the release on GitHub, with the text of the changelog and no binaries",NFR-09,done,b61376f
+M14,feature,"The language setting offers System, the default","FR-42, FR-43",done,
+M14,feature,Ctrl+Q closes Notebook as the window's button does,FR-74,done,
+M14,feature,Export the notes and the settings to one zip file,FR-75,done,
+M14,feature,"Import an export, asking what to do with each file that differs",FR-76,done,
+M14,website,"The site shows version 1.1.0, with exporting and importing","FR-64, NFR-09",done,
+M14,feature,The settings show the version of Notebook,FR-43,done,

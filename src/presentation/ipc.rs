@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::application::desk::Choice;
-use crate::application::settings::{Language, Theme};
+use crate::application::settings::{Language, LanguageChoice, Theme};
 use crate::application::state::{ManagerView, View};
+use crate::application::transfer::Keep;
 
 /// What the page says. A tab goes by its id.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -134,13 +135,29 @@ pub enum Message {
     Settings {
         /// The interface language.
         #[serde(default)]
-        language: Option<Language>,
+        language: Option<LanguageChoice>,
         /// The color theme.
         #[serde(default)]
         theme: Option<Theme>,
         /// Whether notes have the keys of Helix.
         #[serde(default)]
         helix: Option<bool>,
+    },
+    /// Close Notebook, as the window's button does (FR-74).
+    Quit,
+    /// Export the notes and the settings (FR-75).
+    Export,
+    /// Import an export (FR-76).
+    Import {
+        /// The notes folder to import it to, as the user wrote it, when there
+        /// is none yet.
+        #[serde(default)]
+        folder: Option<String>,
+    },
+    /// The answer to [`Reply::Conflicts`].
+    ImportAnswer {
+        /// What to do with each file, by its path; none to import nothing.
+        choices: Option<HashMap<String, Keep>>,
     },
     /// How everything is on screen, to be brought back next time (FR-56).
     Remember {
@@ -177,6 +194,15 @@ pub fn decode(body: &str) -> Option<Message> {
     serde_json::from_str(body).ok()
 }
 
+/// A file of an import with another in its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Conflict {
+    /// Its path from the notes folder.
+    pub path: String,
+    /// The same as it shows: a note's has no extension.
+    pub name: String,
+}
+
 /// What Rust tells the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -190,6 +216,8 @@ pub enum Reply {
     Settings {
         /// The language on screen.
         language: Language,
+        /// The language chosen, which may be to follow the system's.
+        chosen: LanguageChoice,
         /// The theme chosen.
         theme: Theme,
         /// Whether notes have the keys of Helix (FR-46).
@@ -205,6 +233,37 @@ pub enum Reply {
         manager: ManagerView,
         /// Each tab that came back.
         tabs: Vec<TabRead>,
+    },
+    /// The export is done (FR-75).
+    Exported {
+        /// The file, as the user would write it.
+        path: String,
+    },
+    /// There is no export.
+    NotExported {
+        /// Why.
+        reason: String,
+    },
+    /// Ask what to do with the files of an import that have another in their
+    /// place (FR-76).
+    Conflicts {
+        /// The files.
+        files: Vec<Conflict>,
+    },
+    /// The import is done.
+    Imported {
+        /// How many files came in.
+        count: usize,
+        /// Whether notes now take the whole width of the window.
+        wide: bool,
+    },
+    /// The import stopped.
+    NotImported {
+        /// `"foreign"` when the file is no export, `"newer"` when a newer
+        /// version made it, and `"failed"` when the disk refused something.
+        why: &'static str,
+        /// What the disk said, when that is why.
+        reason: Option<String>,
     },
     /// The folder cannot be used.
     NoFolder {
@@ -310,6 +369,8 @@ pub enum Reply {
     },
     /// Ask what to do with the unsaved changes of these notes (FR-55).
     Closing {
+        /// Whether it is an export that waits for the answer (FR-75).
+        exporting: bool,
         /// The notes.
         notes: Vec<Named>,
     },
@@ -417,6 +478,33 @@ mod tests {
     }
 
     #[test]
+    fn exporting_and_importing() {
+        assert_eq!(decode(r#"{"type":"export"}"#), Some(Message::Export));
+        assert_eq!(
+            decode(r#"{"type":"import"}"#),
+            Some(Message::Import { folder: None })
+        );
+        let choices = [
+            ("a", Keep::Replace),
+            ("b", Keep::Both),
+            ("c", Keep::Current),
+        ];
+        let choices = choices.map(|(path, keep)| (path.to_owned(), keep));
+        assert_eq!(
+            decode(
+                r#"{"type":"import_answer","choices":{"a":"replace","b":"both","c":"current"}}"#
+            ),
+            Some(Message::ImportAnswer {
+                choices: Some(choices.into())
+            })
+        );
+        assert_eq!(
+            decode(r#"{"type":"import_answer","choices":null}"#),
+            Some(Message::ImportAnswer { choices: None })
+        );
+    }
+
+    #[test]
     fn a_setting_may_come_alone() {
         assert_eq!(
             decode(r#"{"type":"settings","theme":"sereno-dark"}"#),
@@ -427,9 +515,17 @@ mod tests {
             })
         );
         assert_eq!(
+            decode(r#"{"type":"settings","language":"system"}"#),
+            Some(Message::Settings {
+                language: Some(LanguageChoice::System),
+                theme: None,
+                helix: None
+            })
+        );
+        assert_eq!(
             decode(r#"{"type":"settings","language":"pt-BR"}"#),
             Some(Message::Settings {
-                language: Some(Language::PtBr),
+                language: Some(LanguageChoice::Always(Language::PtBr)),
                 theme: None,
                 helix: None
             })

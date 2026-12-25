@@ -5,13 +5,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use super::i18n::Strings;
-use super::ipc::{EntryView, Message, Named, Reply, TabRead, TabView};
+use super::ipc::{Conflict, EntryView, Message, Named, Reply, TabRead, TabView};
 use crate::application::desk::{Closed, Closing, Desk, Opened};
 use crate::application::manager::{Entry, Moved, Refusal};
 use crate::application::notes::{OpenError, OpenNote, SaveError};
-use crate::application::ports::{NoteStore, Store};
-use crate::application::settings::{Language, Settings, Theme};
+use crate::application::ports::{Archive, ArchiveError, NoteStore, Store};
+use crate::application::settings::{Language, LanguageChoice, Settings, Theme};
 use crate::application::state::{Geometry, KeptTab, State, View};
+use crate::application::transfer::{Keep, Profile, inspect};
 use crate::domain::link::{is_web_address, note_path};
 use crate::domain::names::{NameError, note_name};
 use crate::domain::places::{expanded, linked, relative, shortened, within};
@@ -26,6 +27,10 @@ pub enum Effect {
     Reveal,
     /// Open an address in the browser.
     Browse(String),
+    /// Ask for the file to export to.
+    PickExport,
+    /// Ask for the file to import.
+    PickImport,
     /// Close Notebook.
     Exit,
 }
@@ -39,14 +44,28 @@ pub struct Watched {
     pub folders: BTreeSet<PathBuf>,
 }
 
+/// An export that waits for the user to say what to do with its conflicts.
+#[derive(Debug)]
+struct Arriving {
+    from: PathBuf,
+    profile: Profile,
+}
+
 /// The open notes and the manager, driven by the page.
 #[derive(Debug)]
-pub struct Session<S, C, M> {
+pub struct Session<S, C, M, A> {
     desk: Desk<S>,
     settings: C,
     memory: M,
+    archive: A,
+    /// The notes folder that the user wrote when asking to import on the first
+    /// run.
+    proposed: String,
+    arriving: Option<Arriving>,
     /// The language on screen.
     language: Language,
+    /// The system's language, or the one used in its place.
+    system: Language,
     /// The user's home folder, which `~` stands for.
     home: PathBuf,
     /// Whether the user said where to keep the notes. Until then, nothing but
@@ -63,22 +82,24 @@ pub struct Session<S, C, M> {
     restored: bool,
 }
 
-impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
+impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C, M, A> {
     /// A session over `desk`, in the language of the `settings` or, when they
-    /// say none, in `language`. The notes go to the folder in the `settings`
+    /// say none, in the `system`'s. The notes go to the folder in the `settings`
     /// or, when there is none or it is no longer there, where the user says,
-    /// which `desk` proposes. `memory` holds how everything was.
+    /// which `desk` proposes. `memory` holds how everything was, and `archive`
+    /// reads and writes exports.
     #[must_use]
     pub fn new(
         mut desk: Desk<S>,
         settings: C,
         memory: M,
-        language: Language,
+        archive: A,
+        system: Language,
         home: PathBuf,
     ) -> Self {
         let kept = settings.load();
         let settled = kept.folder.is_some_and(|folder| desk.return_to(folder));
-        let language = kept.language.unwrap_or(language);
+        let language = kept.language.unwrap_or(system);
         desk.call_new(Strings::new(language).text("note.untitled").to_owned());
         let state = memory.load();
         desk.keep_locked(state.locked.clone());
@@ -87,7 +108,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
             settings,
             state,
             memory,
+            archive,
+            proposed: String::new(),
+            arriving: None,
             language,
+            system,
             home,
             settled,
             tree: Vec::new(),
@@ -169,6 +194,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
                 }
                 return Vec::new();
             }
+            Message::Quit => self.close(),
+            Message::Import { folder } => {
+                self.proposed = folder.unwrap_or_default();
+                vec![Effect::PickImport]
+            }
             message if self.settled => self.act(message),
             _ => Vec::new(),
         };
@@ -233,21 +263,21 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
     /// Takes a language, a theme or the keys of Helix, and uses it at once.
     fn set(
         &mut self,
-        language: Option<Language>,
+        language: Option<LanguageChoice>,
         theme: Option<Theme>,
         helix: Option<bool>,
     ) -> Vec<Effect> {
         let mut settings = self.settings.load();
-        settings.language = language.or(settings.language);
+        settings.language = language.map_or(settings.language, Into::into);
         settings.theme = theme.unwrap_or(settings.theme);
         settings.helix = helix.unwrap_or(settings.helix);
         // What cannot be written still holds until Notebook closes.
         self.settings.save(&settings).ok();
         let mut effects = Vec::new();
         let mut texts = None;
-        if let Some(language) = language {
-            self.language = language;
-            let strings = Strings::new(language);
+        if language.is_some() {
+            self.language = settings.language.unwrap_or(self.system);
+            let strings = Strings::new(self.language);
             self.desk.call_new(strings.text("note.untitled").to_owned());
             texts = Some(strings.texts().clone());
         }
@@ -265,6 +295,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
     ) -> Effect {
         Effect::Tell(Reply::Settings {
             language: self.language,
+            chosen: settings.language.into(),
             theme: settings.theme,
             helix: settings.helix,
             strings,
@@ -361,6 +392,16 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
                 let closed = self.desk.close(Closing::Tab(id));
                 return self.after(closed);
             }
+            Message::Export => {
+                let closed = self.desk.close(Closing::Export);
+                return self.after(closed);
+            }
+            Message::ImportAnswer { choices } => {
+                return match (self.arriving.take(), choices) {
+                    (Some(arriving), Some(choices)) => self.bring_in(&arriving, &choices),
+                    _ => Vec::new(),
+                };
+            }
             Message::CloseAnswer { choice, texts } => {
                 let texts = texts.into_iter().map(|note| (note.id, note.text));
                 let mut effects = Vec::new();
@@ -392,6 +433,102 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
     pub fn close(&mut self) -> Vec<Effect> {
         let closed = self.desk.close(Closing::App);
         self.after(closed)
+    }
+
+    /// Exports to the file `to`, which the user picked (FR-75).
+    pub fn export_to(&mut self, to: &Path) -> Vec<Effect> {
+        let settings = self.settings.load();
+        let profile = Profile {
+            language: settings.language,
+            theme: settings.theme,
+            helix: settings.helix,
+            wide: self.state.wide,
+            ..Profile::default()
+        };
+        vec![Effect::Tell(
+            match self.desk.export(&self.archive, to, profile) {
+                Ok(()) => Reply::Exported {
+                    path: shortened(to, &self.home),
+                },
+                Err(error) => Reply::NotExported {
+                    reason: error.to_string(),
+                },
+            },
+        )]
+    }
+
+    /// Imports the file `from`, which the user picked, or asks about its
+    /// conflicts first (FR-76).
+    pub fn import_from(&mut self, from: PathBuf) -> Vec<Effect> {
+        let profile = match inspect(&self.archive, &from) {
+            Ok(profile) => profile,
+            Err(error) => return vec![not_imported(error)],
+        };
+        let mut effects = Vec::new();
+        if !self.settled {
+            let folder = std::mem::take(&mut self.proposed);
+            effects = self.settle_in(&folder);
+            if !self.settled {
+                return effects;
+            }
+        }
+        match self.desk.conflicts(&self.archive, &from) {
+            Ok(files) if files.is_empty() => {
+                let arriving = Arriving { from, profile };
+                effects.extend(self.bring_in(&arriving, &HashMap::new()));
+                self.keep(false);
+            }
+            Ok(files) => {
+                self.arriving = Some(Arriving { from, profile });
+                let conflict = |path: String| Conflict {
+                    name: note_name(&path).unwrap_or(&path).to_owned(),
+                    path,
+                };
+                effects.push(Effect::Tell(Reply::Conflicts {
+                    files: files.into_iter().map(conflict).collect(),
+                }));
+            }
+            Err(error) => effects.push(not_imported(error)),
+        }
+        effects
+    }
+
+    /// Imports what is `arriving`, and shows everything as it then is.
+    fn bring_in(&mut self, arriving: &Arriving, choices: &HashMap<String, Keep>) -> Vec<Effect> {
+        let Arriving { from, profile } = arriving;
+        let came = self
+            .desk
+            .import(&self.archive, from, &profile.locked, choices);
+        // Also when it failed midway: some may be here already.
+        self.tree = self.desk.tree();
+        let mut effects = vec![self.whole_tree()];
+        let files: Vec<PathBuf> = self.desk.files().into_iter().collect();
+        let mut replies = Vec::new();
+        for id in self.desk.look(&files) {
+            let has_changes = self.desk.tabs().get(id).is_some_and(|it| it.modified);
+            replies.extend(if !has_changes && self.desk.reload(id).is_ok() {
+                self.load(id)
+            } else {
+                self.on_disk(id)
+            });
+        }
+        effects.extend(self.tabs_and(replies));
+        match came {
+            Ok(count) => {
+                self.state.wide = profile.wide;
+                effects.extend(self.set(
+                    Some(profile.language.into()),
+                    Some(profile.theme),
+                    Some(profile.helix),
+                ));
+                effects.push(Effect::Tell(Reply::Imported {
+                    count,
+                    wide: profile.wide,
+                }));
+            }
+            Err(error) => effects.push(not_imported(error)),
+        }
+        effects
     }
 
     /// Looks again at everything on disk, for what no one told of.
@@ -543,15 +680,17 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>> Session<S, C, M> {
     fn after(&self, closed: Closed) -> Vec<Effect> {
         match closed {
             Closed::Yes(Closing::App) => vec![Effect::Exit],
+            Closed::Yes(Closing::Export) => vec![self.tabs(), Effect::PickExport],
             Closed::Yes(Closing::Tab(_)) | Closed::No => vec![self.tabs()],
             Closed::Failed(id, error) => self.tabs_and(Some(not_saved(id, &error))),
-            Closed::Ask(ids) => {
+            Closed::Ask(what, ids) => {
                 let tabs = self.desk.tabs().iter();
                 let notes = tabs.filter(|tab| ids.contains(&tab.id())).map(|tab| Named {
                     id: tab.id(),
                     name: self.desk.name_of(&tab.content),
                 });
                 vec![Effect::Tell(Reply::Closing {
+                    exporting: what == Closing::Export,
                     notes: notes.collect(),
                 })]
             }
@@ -621,6 +760,15 @@ fn refused(refusal: Refusal) -> Effect {
     })
 }
 
+fn not_imported(error: ArchiveError) -> Effect {
+    let (why, reason) = match error {
+        ArchiveError::Foreign => ("foreign", None),
+        ArchiveError::Newer => ("newer", None),
+        ArchiveError::Failed(error) => ("failed", Some(error.to_string())),
+    };
+    Effect::Tell(Reply::NotImported { why, reason })
+}
+
 fn not_saved(id: u64, error: &SaveError) -> Reply {
     let reason = match error {
         SaveError::Unwritable(error) => Some(error.to_string()),
@@ -634,12 +782,12 @@ mod tests {
     use super::*;
     use crate::application::desk::Choice;
     use crate::application::state::ManagerView;
-    use crate::application::test_support::{Kept, Memory};
+    use crate::application::test_support::{Kept, Memory, Parcel, Parcels};
     use crate::presentation::ipc::Text;
 
     const PATH: &str = "/notes/Untitled.md";
 
-    type Test<'a> = Session<&'a Memory, &'a Kept<Settings>, &'a Kept<State>>;
+    type Test<'a> = Session<&'a Memory, &'a Kept<Settings>, &'a Kept<State>, &'a Parcels>;
 
     fn new_session<'a>(store: &'a Memory, folder: Option<&str>) -> Test<'a> {
         let settings = Settings {
@@ -655,7 +803,15 @@ mod tests {
         let memory: &Kept<State> = Box::leak(Box::default());
         *memory.value.borrow_mut() = state;
         let desk = Desk::new(store, "/home/ana/Notes".into(), "Untitled".to_owned());
-        Session::new(desk, kept, memory, Language::EnUs, "/home/ana".into())
+        let parcels: &Parcels = Box::leak(Box::default());
+        Session::new(
+            desk,
+            kept,
+            memory,
+            parcels,
+            Language::EnUs,
+            "/home/ana".into(),
+        )
     }
 
     /// A session with the notes in `/notes`.
@@ -756,9 +912,13 @@ mod tests {
         })
     }
 
+    /// The effect that draws the settings. In these tests en-US is the
+    /// system's language, and pt-BR is on screen only when chosen.
     fn settings(language: Language, theme: Theme, strings: Option<Language>) -> Effect {
+        let chosen = Some(language).filter(|&language| language != Language::EnUs);
         Effect::Tell(Reply::Settings {
             language,
+            chosen: chosen.into(),
             theme,
             helix: false,
             strings: strings.map(|language| Strings::new(language).texts().clone()),
@@ -977,6 +1137,7 @@ mod tests {
         session.receive(Message::NewTab);
         session.receive(modified(2));
         let asked = [Effect::Tell(Reply::Closing {
+            exporting: false,
             notes: vec![Named {
                 id: 2,
                 name: "Untitled".to_owned(),
@@ -1203,7 +1364,7 @@ mod tests {
         session.receive(Message::UseFolder {
             folder: "/notes".to_owned(),
         });
-        let effects = session.receive(set(Some(Language::PtBr), None));
+        let effects = session.receive(set(Some(LanguageChoice::Always(Language::PtBr)), None));
         let texts = Some(Language::PtBr);
         assert_eq!(
             effects[0],
@@ -1238,6 +1399,7 @@ mod tests {
         let told = |helix| {
             Effect::Tell(Reply::Settings {
                 language: Language::EnUs,
+                chosen: LanguageChoice::System,
                 theme: Theme::System,
                 helix,
                 strings: None,
@@ -1249,6 +1411,42 @@ mod tests {
         assert_eq!(session.receive(set(None))[0], told(true));
         assert_eq!(session.receive(Message::Ready)[0], told(true));
         assert_eq!(session.receive(set(Some(false)))[0], told(false));
+    }
+
+    #[test]
+    fn the_language_can_follow_the_system_again() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        let set = |language| Message::Settings {
+            language: Some(language),
+            theme: None,
+            helix: None,
+        };
+        session.receive(set(LanguageChoice::Always(Language::PtBr)));
+        assert_eq!(session.language(), Language::PtBr);
+        assert_eq!(
+            session.receive(set(LanguageChoice::System))[0],
+            settings(Language::EnUs, Theme::System, Some(Language::EnUs))
+        );
+        assert_eq!(session.language(), Language::EnUs);
+        assert_eq!(session.settings.load().language, None);
+    }
+
+    #[test]
+    fn a_language_chosen_that_is_the_systems_too_stays_chosen() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        let language = Some(LanguageChoice::Always(Language::EnUs));
+        let effects = session.receive(Message::Settings {
+            language,
+            theme: None,
+            helix: None,
+        });
+        let Effect::Tell(Reply::Settings { chosen, .. }) = &effects[0] else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(Some(*chosen), language);
+        assert_eq!(session.settings.load().language, Some(Language::EnUs));
     }
 
     #[test]
@@ -1599,5 +1797,278 @@ mod tests {
         assert_eq!(locks(&effects).0, ["a.md"]);
         session.receive(lock("a.md", false));
         assert_eq!(session.memory.load().locked, BTreeSet::new());
+    }
+
+    const ZIP: &str = "/home/ana/a.zip";
+
+    /// Puts an export of `files` at [`ZIP`], with a profile like no other.
+    fn put_export(session: &Test<'_>, files: &[(&str, &str)], locked: &[&str]) {
+        let mut parcel = Parcel::of(files);
+        parcel.profile = Profile {
+            language: Some(Language::PtBr),
+            theme: Theme::SerenoDark,
+            helix: true,
+            wide: true,
+            locked: locked.iter().map(|&path| path.to_owned()).collect(),
+        };
+        let mut kept = session.archive.kept.borrow_mut();
+        kept.insert(ZIP.into(), parcel);
+    }
+
+    fn answer(choices: &[(&str, Keep)]) -> Message {
+        let choices = choices.iter().map(|&(path, keep)| (path.to_owned(), keep));
+        Message::ImportAnswer {
+            choices: Some(choices.collect()),
+        }
+    }
+
+    /// The last effects of an import that worked, after those that show the
+    /// notes: the settings, the `tabs` and what is said of it.
+    fn imported(count: usize, tabs: Effect) -> [Effect; 3] {
+        let settings = Effect::Tell(Reply::Settings {
+            language: Language::PtBr,
+            chosen: LanguageChoice::Always(Language::PtBr),
+            theme: Theme::SerenoDark,
+            helix: true,
+            strings: Some(Strings::new(Language::PtBr).texts().clone()),
+        });
+        let done = Effect::Tell(Reply::Imported { count, wide: true });
+        [settings, tabs, done]
+    }
+
+    #[test]
+    fn quitting_is_closing_the_window() {
+        let store = Memory::default();
+        let mut first_run = new_session(&store, None);
+        assert_eq!(first_run.receive(Message::Quit), [Effect::Exit]);
+        let mut session = saved(&store);
+        session.receive(modified(1));
+        let asked = session.receive(Message::Quit);
+        assert_eq!(asked, session.close());
+        assert!(matches!(asked[..], [Effect::Tell(Reply::Closing { .. })]));
+    }
+
+    #[test]
+    fn exporting_asks_about_unsaved_changes() {
+        let store = Memory::default();
+        let mut session = saved(&store);
+        let clean = tabs(1, &[(1, "Untitled.md", false, None)]);
+        let picks = [clean.clone(), Effect::PickExport];
+        assert_eq!(session.receive(Message::Export), picks);
+        session.receive(modified(1));
+        let note = Named {
+            id: 1,
+            name: "Untitled".to_owned(),
+        };
+        let asked = Effect::Tell(Reply::Closing {
+            exporting: true,
+            notes: vec![note],
+        });
+        assert_eq!(session.receive(Message::Export), [asked]);
+        let save = Message::CloseAnswer {
+            choice: Choice::Save,
+            texts: vec![Text {
+                id: 1,
+                text: "b".to_owned(),
+            }],
+        };
+        let saved = Effect::Tell(Reply::Saved { id: 1 });
+        assert_eq!(session.receive(save), [saved, clean, Effect::PickExport]);
+        assert_eq!(store.get(PATH).as_deref(), Some(&b"b"[..]));
+    }
+
+    #[test]
+    fn an_export_has_the_settings() {
+        let store = Memory::default();
+        let settings = Settings {
+            folder: Some("/notes".into()),
+            language: Some(Language::EnUs),
+            theme: Theme::SerenoLight,
+            helix: true,
+        };
+        let state = State {
+            wide: true,
+            ..State::default()
+        };
+        store.put(PATH, b"a");
+        let mut session = session_with(&store, settings, state);
+        let path = "~/a.zip".to_owned();
+        assert_eq!(
+            session.export_to(Path::new(ZIP)),
+            [Effect::Tell(Reply::Exported { path })]
+        );
+        let kept = session.archive.kept.borrow()[Path::new(ZIP)].clone();
+        let profile = Profile {
+            language: Some(Language::EnUs),
+            theme: Theme::SerenoLight,
+            helix: true,
+            wide: true,
+            locked: BTreeSet::new(),
+        };
+        assert_eq!(kept.profile, profile);
+        assert_eq!(kept.items.len(), 1);
+        store.refuse(true);
+        let reason = "permission denied".to_owned();
+        assert_eq!(
+            session.export_to(Path::new(ZIP)),
+            [Effect::Tell(Reply::NotExported { reason })]
+        );
+    }
+
+    #[test]
+    fn an_import_with_nothing_to_ask_comes_in_at_once() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        session.receive(Message::Ready);
+        let import = Message::Import { folder: None };
+        assert_eq!(session.receive(import), [Effect::PickImport]);
+        put_export(&session, &[("a.md", "1")], &["a.md"]);
+        let effects = session.import_from(ZIP.into());
+        let Effect::Tell(Reply::Tree { entries, .. }) = &effects[0] else {
+            panic!("the tree comes first");
+        };
+        assert!(entries[0].locked);
+        let untitled = tabs(1, &[(1, "Untitled", false, None)]);
+        assert_eq!(effects[1], untitled);
+        let mut renamed = untitled;
+        if let Effect::Tell(Reply::Tabs { tabs, .. }) = &mut renamed {
+            "Sem título".clone_into(&mut tabs[0].name);
+        }
+        assert_eq!(effects[2..], imported(1, renamed));
+        let settings = session.settings.load();
+        assert_eq!(settings.folder, Some("/notes".into()));
+        assert_eq!(settings.theme, Theme::SerenoDark);
+        assert!(session.state.wide);
+        let kept = session.memory.load().locked;
+        assert_eq!(kept, BTreeSet::from(["/notes/a.md".into()]));
+    }
+
+    #[test]
+    fn an_import_can_bring_the_language_of_the_system() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        session.system = Language::PtBr;
+        session.receive(Message::Settings {
+            language: Some(LanguageChoice::Always(Language::EnUs)),
+            theme: None,
+            helix: None,
+        });
+        let parcels = &session.archive.kept;
+        parcels.borrow_mut().insert(ZIP.into(), Parcel::default());
+        session.import_from(ZIP.into());
+        assert_eq!(session.settings.load().language, None);
+        assert_eq!(session.language(), Language::PtBr);
+    }
+
+    #[test]
+    fn an_import_asks_about_what_differs() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        store.put("/notes/a.md", b"here");
+        store.put("/notes/b.png", b"here");
+        session.receive(open("a.md"));
+        put_export(&session, &[("a.md", "there"), ("b.png", "there")], &[]);
+        let conflict = |path: &str, name: &str| Conflict {
+            path: path.to_owned(),
+            name: name.to_owned(),
+        };
+        let asked = [Effect::Tell(Reply::Conflicts {
+            files: vec![conflict("a.md", "a"), conflict("b.png", "b.png")],
+        })];
+        assert_eq!(session.import_from(ZIP.into()), asked);
+        // Cancelled, nothing comes in, and a late answer finds nothing.
+        let cancel = Message::ImportAnswer { choices: None };
+        assert_eq!(session.receive(cancel), []);
+        assert_eq!(session.receive(answer(&[])), []);
+        assert_eq!(store.get("/notes/a.md").as_deref(), Some(&b"here"[..]));
+
+        assert_eq!(session.import_from(ZIP.into()), asked);
+        let choices = [("a.md", Keep::Replace), ("b.png", Keep::Current)];
+        let effects = session.receive(answer(&choices));
+        let shown = tabs(1, &[(1, "a.md", false, None)]);
+        let load = Effect::Tell(Reply::Load {
+            id: 1,
+            text: "there".to_owned(),
+        });
+        assert!(matches!(effects[0], Effect::Tell(Reply::Tree { .. })));
+        assert_eq!(effects[1..3], [shown.clone(), load]);
+        assert_eq!(effects[3..], imported(1, shown));
+        assert_eq!(store.trashed(), ["/notes/a.md"]);
+    }
+
+    #[test]
+    fn a_replaced_note_with_unsaved_changes_keeps_them() {
+        let store = Memory::default();
+        let mut session = saved(&store);
+        session.receive(modified(1));
+        put_export(&session, &[("Untitled.md", "there")], &[]);
+        session.import_from(ZIP.into());
+        let effects = session.receive(answer(&[("Untitled.md", Keep::Replace)]));
+        let shown = tabs(1, &[(1, "Untitled.md", true, Some("changed"))]);
+        assert_eq!(effects[1..3], [shown, on_disk(1, Some("a"))]);
+    }
+
+    #[test]
+    fn importing_on_the_first_run_uses_the_folder_written() {
+        let store = Memory::default();
+        let mut session = new_session(&store, None);
+        let import = |folder: &str| Message::Import {
+            folder: Some(folder.to_owned()),
+        };
+        // What is no export leaves everything as it was.
+        assert_eq!(session.receive(import("~/N")), [Effect::PickImport]);
+        let foreign = Effect::Tell(Reply::NotImported {
+            why: "foreign",
+            reason: None,
+        });
+        assert_eq!(session.import_from("/other".into()), [foreign]);
+        assert!(!(&store).is_folder(Path::new("/home/ana/N")));
+
+        put_export(&session, &[("a.md", "1")], &[]);
+        session.receive(import("N"));
+        let refused = Effect::Tell(Reply::NoFolder { reason: None });
+        assert_eq!(session.import_from(ZIP.into()), [refused]);
+        assert_eq!(store.get("/home/ana/N/a.md"), None);
+
+        session.receive(import("~/N"));
+        let effects = session.import_from(ZIP.into());
+        assert!(matches!(effects[0], Effect::Tell(Reply::Tree { .. })));
+        let last = effects.last();
+        assert!(matches!(
+            last,
+            Some(Effect::Tell(Reply::Imported { count: 1, .. }))
+        ));
+        assert!(store.get("/home/ana/N/a.md").is_some());
+        let folder = session.settings.load().folder;
+        assert_eq!(folder, Some("/home/ana/N".into()));
+    }
+
+    #[test]
+    fn an_import_that_stops_says_why_and_shows_what_came_in() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        store.put("/notes/b.md", b"here");
+        put_export(&session, &[("a.md", "1"), ("b.md", "2")], &[]);
+        session.import_from(ZIP.into());
+        session.archive.cut.set(Some(1));
+        let failed = Effect::Tell(Reply::NotImported {
+            why: "failed",
+            reason: Some("unexpected end of file".to_owned()),
+        });
+        let untitled = tabs(1, &[(1, "Untitled", false, None)]);
+        assert_eq!(
+            session.receive(answer(&[])),
+            [tree(&["a.md", "b.md"]), untitled, failed]
+        );
+        assert_eq!(session.theme(), Theme::System);
+    }
+
+    #[test]
+    fn a_newer_export_is_refused_as_such() {
+        let newer = Reply::NotImported {
+            why: "newer",
+            reason: None,
+        };
+        assert_eq!(not_imported(ArchiveError::Newer), Effect::Tell(newer));
     }
 }

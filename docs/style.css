@@ -916,6 +916,13 @@ section h2 {
   margin-top: 36px;
 }
 
+/* Alone in a row of three, the last card takes all of it. */
+@media (min-width: 1000px) {
+  .card:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+}
+
 .card h3,
 .steps h3 {
   margin: 0 0 8px;

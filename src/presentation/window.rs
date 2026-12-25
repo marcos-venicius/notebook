@@ -6,7 +6,8 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use gtk::prelude::GtkWindowExt;
+use gtk::prelude::{FileChooserExt, GtkWindowExt, NativeDialogExt};
+use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
@@ -19,8 +20,8 @@ use super::i18n::Strings;
 use super::ipc::{self, Message};
 use super::protocol::{self, SCHEME};
 use super::session::{Effect, Session, Watched};
-use crate::application::ports::{NoteStore, Store};
-use crate::application::settings::Settings;
+use crate::application::ports::{Archive, NoteStore, Store};
+use crate::application::settings::{Language, Settings};
 use crate::application::state::{Geometry, State};
 
 /// The size the window opens at, in logical pixels.
@@ -49,6 +50,8 @@ enum UserEvent {
     Reveal,
     Changed(Vec<PathBuf>),
     Asked(String),
+    ExportTo(PathBuf),
+    ImportFrom(PathBuf),
 }
 
 /// Opens the window and runs until it is closed.
@@ -56,8 +59,13 @@ enum UserEvent {
 /// # Errors
 ///
 /// When the window or its webview cannot be made, with the reason.
-pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static, M: Store<State> + 'static>(
-    mut session: Session<S, C, M>,
+pub fn run<
+    S: NoteStore + 'static,
+    C: Store<Settings> + 'static,
+    M: Store<State> + 'static,
+    A: Archive + 'static,
+>(
+    mut session: Session<S, C, M, A>,
     make_watch: MakeWatch,
     on_asked: OnAsked,
 ) -> Result<(), String> {
@@ -95,6 +103,9 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static, M: Store<State>
         changes.send_event(UserEvent::Changed(files)).ok();
     }));
     let mut watched = Watched::default();
+    let picks = event_loop.create_proxy();
+    // The file dialog lives as long as something holds it.
+    let mut dialog = None;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let effects = match event {
@@ -107,6 +118,8 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static, M: Store<State>
             }
             Event::UserEvent(UserEvent::Reveal) => vec![Effect::Reveal],
             Event::UserEvent(UserEvent::Changed(files)) => session.look(&files),
+            Event::UserEvent(UserEvent::ExportTo(file)) => session.export_to(&file),
+            Event::UserEvent(UserEvent::ImportFrom(file)) => session.import_from(file),
             Event::UserEvent(UserEvent::Asked(token)) => {
                 bring_forward(&window, &token);
                 return;
@@ -120,6 +133,7 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static, M: Store<State>
             },
             _ => return,
         };
+        let language = session.language();
         let mut carry_out = |effect: Effect| match effect {
             Effect::Tell(reply) => {
                 webview.evaluate_script(&reply.script()).ok();
@@ -131,6 +145,12 @@ pub fn run<S: NoteStore + 'static, C: Store<Settings> + 'static, M: Store<State>
                 }
             }
             Effect::Browse(address) => open_outside(address),
+            Effect::PickExport => {
+                dialog = Some(pick(&window, language, true, picks.clone()));
+            }
+            Effect::PickImport => {
+                dialog = Some(pick(&window, language, false, picks.clone()));
+            }
             Effect::Exit => *control_flow = ControlFlow::Exit,
         };
         effects.into_iter().for_each(&mut carry_out);
@@ -165,6 +185,52 @@ fn bring_forward(window: &Window, token: &str) {
     }
     window.deiconify();
     window.present();
+}
+
+/// Shows the system's dialog to pick the file to export to, or to import, and
+/// sends what the user picks.
+fn pick(
+    window: &Window,
+    language: Language,
+    exporting: bool,
+    picks: EventLoopProxy<UserEvent>,
+) -> FileChooserNative {
+    let strings = Strings::new(language);
+    let (title, accept, action) = if exporting {
+        ("export.title", "export.accept", FileChooserAction::Save)
+    } else {
+        ("import.title", "import.accept", FileChooserAction::Open)
+    };
+    let dialog = FileChooserNative::new(
+        Some(strings.text(title)),
+        Some(window.gtk_window()),
+        action,
+        Some(strings.text(accept)),
+        Some(strings.text("close.cancel")),
+    );
+    dialog.set_modal(true);
+    let filter = FileFilter::new();
+    filter.set_name(Some(strings.text("export.filter")));
+    filter.add_pattern("*.zip");
+    dialog.add_filter(filter);
+    if exporting {
+        dialog.set_do_overwrite_confirmation(true);
+        dialog.set_current_name("notebook.zip");
+    }
+    dialog.connect_response(move |dialog, response| {
+        if response == ResponseType::Accept
+            && let Some(file) = dialog.filename()
+        {
+            let picked = if exporting {
+                UserEvent::ExportTo(file)
+            } else {
+                UserEvent::ImportFrom(file)
+            };
+            picks.send_event(picked).ok();
+        }
+    });
+    dialog.show();
+    dialog
 }
 
 /// Hands `address` to the desktop, which opens it in the browser. On a thread

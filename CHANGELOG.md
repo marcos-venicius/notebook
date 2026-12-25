@@ -13,6 +13,16 @@ Versions follow [Semantic Versioning](https://semver.org):
 Work is recorded under `## Unreleased` as it lands. A release renames that heading to
 `## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
 
+## Unreleased
+
+- Export your notes and settings to one zip file, and import it in another machine, from the settings
+  or on the first run. The folders, the private notes and the theme come along, and you choose what
+  to do with each file that is different there.
+- The language setting has a "System" option, the default: it follows the system's language, or uses
+  English when that is neither English nor Portuguese.
+- The settings show which version of Notebook this is.
+- `Ctrl+Q` closes Notebook, as the window's button does.
+
 ## 1.0.0 — 2026-12-24
 
 - Notebook opens a window, in English or Portuguese, light or dark, following the system.

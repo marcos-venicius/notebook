@@ -36,6 +36,8 @@
   "features.tables.text": "Tab goes from cell to cell, a + adds a row or a column, and a right click inserts, aligns or deletes.",
   "features.tables.title": "Tables you write in",
   "features.title": "Everything a note needs, and little else",
+  "features.transfer.text": "Export your notes, their folders and your settings to one zip file, and import it elsewhere. What differs there is asked about, file by file.",
+  "features.transfer.title": "Off to another machine",
   "features.zoom.text": "The text follows the window and, from far away, flows into columns side by side, so that you see the whole note at once.",
   "features.zoom.title": "Zoom with no limit",
   "footer.fonts": "Set in Inter, Literata and JetBrains Mono. Nothing on this page is fetched from elsewhere.",

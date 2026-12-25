@@ -32,6 +32,32 @@ pub enum Language {
     EnUs,
 }
 
+/// What can be chosen as the interface language (FR-43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguageChoice {
+    /// The system's, or en-US when Notebook does not have it.
+    #[serde(rename = "system")]
+    System,
+    /// This one, whatever the system's.
+    #[serde(untagged)]
+    Always(Language),
+}
+
+impl From<Option<Language>> for LanguageChoice {
+    fn from(language: Option<Language>) -> Self {
+        language.map_or(Self::System, Self::Always)
+    }
+}
+
+impl From<LanguageChoice> for Option<Language> {
+    fn from(choice: LanguageChoice) -> Self {
+        match choice {
+            LanguageChoice::System => None,
+            LanguageChoice::Always(language) => Some(language),
+        }
+    }
+}
+
 /// The environment variables that name the system's language, in the order
 /// gettext reads them. `LANGUAGE` may hold a list separated by colons.
 const LOCALE_VARIABLES: [&str; 4] = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"];
