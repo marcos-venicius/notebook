@@ -13,7 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org):
 Work is recorded under `## Unreleased` as it lands. A release renames that heading to
 `## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
 
-## Unreleased
+## 1.1.0 — 2026-12-25
 
 - Export your notes and settings to one zip file, and import it in another machine, from the settings
   or on the first run. The folders, the private notes and the theme come along, and you choose what

@@ -74,7 +74,7 @@
   "light.lead": "Uma nota é texto. Escrever uma não deveria exigir conta, navegador ou um formato que só um app consegue ler.",
   "light.network.figure": "0",
   "light.network.text": "Acessos à rede. Não há conta, sincronização nem telemetria: suas notas ficam no seu disco.",
-  "light.size.figure": "3,4 MB",
+  "light.size.figure": "3,9 MB",
   "light.size.text": "O app inteiro: um binário, com fontes e interface, usando o webview que o seu sistema já tem.",
   "light.title": "Pequeno de propósito, e seu",
   "meta.title": "Notebook — notas em Markdown, sempre formatadas",
