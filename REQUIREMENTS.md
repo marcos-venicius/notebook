@@ -7,7 +7,8 @@ no switch between an editor and a preview. Linux only for now.
 The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
 family as `mark` and `csview`.
 
-What is agreed but not built yet is in section 14, and what is still to be decided in section 15.
+What is agreed but not built yet is in sections 14 and 15. What is still to be decided is in
+section 16.
 
 ---
 
@@ -568,14 +569,76 @@ and every shortcut of section 10 work the same in both.
 - Split view (not in the MVP): each tab is one file
 - Themes other than the two Sereno ones
 - Windows and macOS
-- Collaboration, accounts of our own, and sync with anything but Google Drive (section 14)
-- Images and formulas as formatted content (FR-12 keeps them intact)
+- Collaboration, accounts of our own, and sync with anything but Google Drive (section 15)
+- Formulas as formatted content (FR-12 keeps them intact), and images until section 14 is built
 
-## 14. Planned: sync with Google Drive
+## 14. Planned: images
+
+**Nothing in this section is built yet.** It is what was agreed, and it comes before the sync of
+section 15. Each requirement moves to the section it belongs to in the change that makes it true.
+
+- **FR-83** **Images show in the note.** `![text](address)` shows the image: PNG, JPEG, GIF, WebP and SVG.
+  - It has its own size, up to the width of the text, and follows the zoom.
+  - With the caret in it, its Markdown shows too, dimmed, as any other mark (FR-04).
+  - One that is not found, or cannot be read, shows as a box with its text and its address.
+  - The preview of "Open a note" (FR-25) shows images too. Those of a private note that is hidden are
+    hidden with it (FR-70). In a table's cell an image stays as text.
+- **FR-84** **The folder of images.** Images that come into Notebook are copied to `.images`, in the notes
+  folder. It is hidden, so the manager does not show it.
+  - Each is named after when it was put there, in UTC, and what is in it: `20261228T143205Z-3fa94c1b.png`
+    came in on December 28, 2026, at 14:32:05. By name, they are in the order they came in, and two
+    computers never give one name to two images.
+  - An image that is already there is not copied again: the one there is used, with its first date.
+  - Nothing is deleted from it by itself, not even when no note has the image any more: another note,
+    or undo, may still need it. FR-88 is how the user cleans it.
+  - An export takes it, though it leaves other hidden folders out (FR-75), and an import brings it in
+    (FR-76).
+- **FR-85** **`notebook://`.** In Notebook, the address of an image of that folder is `notebook://` and its
+  name, such as `notebook://20261228T143205Z-3fa94c1b.png`, in any note. It is how the address is shown
+  and typed, and is never what the file has: the file gets the path from the note to the image, such
+  as `../.images/20261228T143205Z-3fa94c1b.png`, so that other programs show the image
+  too (FR-20). The user never sees one become the other.
+  - The path is always relative to the note, never absolute, so that it works on another computer,
+    wherever its notes folder is.
+  - Reading a note turns the path into `notebook://`, and saving turns it back. Only the address of an
+    image is changed, never what is in a block of code or in the text.
+  - A note opened and saved with no edits is still the same, byte for byte (FR-12).
+  - Moving a note, or a folder, in Notebook writes the paths again in the files that need it. A note
+    with unsaved changes keeps them unsaved.
+  - After another program moves a note, its images are still found by their name in `.images`, and the
+    paths are put right the next time the note is saved.
+- **FR-86** **Putting an image in a note.** Each way copies the image to `.images` and writes it where the
+  caret is, or where it was dropped, as one change to undo:
+  - pasting an image, such as a screenshot. When what was copied has text too, the text is pasted;
+  - pasting image files copied in the system's file manager;
+  - dropping image files on the note;
+  - "Image" in the menu of blocks (FR-13), which opens the system's file dialog.
+
+  It works in a note not saved yet. When the image cannot be copied, the bar over the note says why
+  and the note does not change.
+- **FR-87** **Bringing an image in.** An image from anywhere else, such as another folder, shows where
+  it is. With the pointer over it, or the caret in it, a floating button, "Bring to Notebook", copies
+  it to `.images` and changes its address to `notebook://`. The change can be undone, and the first
+  image stays where it was.
+  - An image of the internet is not loaded, since that would tell its site that the note was opened. A
+    box shows its address, and the button downloads it. It is the only thing Notebook asks the network
+    for, and only at that click: NFR-06 changes with it.
+
+- **FR-88** **Cleaning unused images.** "Clean up unused images…" in the settings finds the images of
+  `.images` that no note has, such as those of notes deleted since.
+  - It says how many there are and how much space they take, and asks before doing anything. With
+    none, it says so.
+  - They go to the system's trash, as notes do (FR-24), so a note brought back from it can have its
+    images back too.
+  - An image is in use when its name is anywhere in a note of the notes folder, or in a tab, unsaved
+    changes included. When a note cannot be read, nothing is cleaned, and a dialog says which.
+  - Only images named as FR-84 says are cleaned: any other file in `.images` stays.
+
+## 15. Planned: sync with Google Drive
 
 **Nothing in this section is built yet.** It is what was agreed. Each requirement moves to the
 section it belongs to in the change that makes it true, and NFR-06, by which nothing leaves the
-machine, changes with the first of them.
+machine, changes again with the first of them.
 
 It is made for one person who uses Notebook on more than one computer, one at a time. It costs
 nothing to them or to the project, and has no server of ours: the notes go from the computer to the
@@ -601,6 +664,11 @@ person's own Drive.
   - With no connection, notes are edited and saved as always, and sent when it is back.
   - Closing Notebook with something left to send waits a few seconds for it. What does not go then
     goes the next time it opens.
+  - The images of `.images` (FR-84) are sent and received with the notes. They never change, so there
+    is nothing in them to reload.
+  - Cleaning unused images (FR-88) first gets what changed in Drive, since a note of another computer
+    may have one of them, and does nothing without a connection. Those cleaned go to the trash of
+    Drive too.
 - **FR-81** **Folders, names and deleted notes.** New folders, and notes and folders renamed or moved,
   are the same on every computer. A note deleted on another computer goes to the system's trash
   here, unless it has something that was not sent, and then it stays. One deleted here goes to the
@@ -612,7 +680,7 @@ person's own Drive.
   system's keyring, and never in the repository, a log or an export. The sign-in uses PKCE. The
   libraries for HTTPS and for the keyring need no system package beyond those Notebook already asks for.
 
-## 15. Open items
+## 16. Open items
 
 - Before FR-77: where the client ID and the client secret of the project's Google app stay. Notebook is
   built on each user's computer (NFR-04), so it needs them in the source. Google does not treat the
