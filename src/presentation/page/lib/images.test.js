@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   canBring,
+  dropPlace,
   insertImages,
   isForRust,
   markdownOf,
@@ -135,6 +136,15 @@ test("an image goes in a cell, or under a table it is dropped on", () => {
   const below = 3 + table.length + 1;
   assert.equal(put(below, null), `x\n\n${table}\n\n${image}`, "in the line under it");
   assert.equal(put(6, 0), `${image}x\n\n${table}\n`);
+});
+
+test("what is dropped goes to its place, or under the table there", () => {
+  const insert = "x\n\n| a |\n| - |\n\ny";
+  const { state } = note("|", tableRules).update({ changes: { from: 0, insert }, filter: false });
+  assert.deepEqual(dropPlace(state, 1), { pos: 1, table: null });
+  assert.deepEqual(dropPlace(state, 99), { pos: 17, table: null });
+  const { pos, table } = dropPlace(state, 5);
+  assert.deepEqual([pos, table.from, table.to], [14, 3, 14]);
 });
 
 test("an image brought in gets its new address, while it is there", () => {

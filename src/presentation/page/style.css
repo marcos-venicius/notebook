@@ -1539,6 +1539,35 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   overflow: clip;
 }
 
+/* Where images being dragged will go (FR-86): between letters, or under a table. */
+.drop-mark {
+  position: fixed;
+  z-index: 2;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* Over the line too, or what is being dragged could cover it. */
+.drop-mark:not(.under)::before {
+  position: absolute;
+  bottom: calc(100% - 4px);
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50% 50% 50% 0;
+  background: inherit;
+  content: "";
+  transform: translateX(-50%) rotate(-45deg);
+}
+
+.drop-mark.under {
+  height: 3px;
+  margin: 1px 0 0;
+}
+
 /* What the columns come from under when the zoom changes. */
 .veil {
   position: absolute;

@@ -82,15 +82,24 @@ export function isForRust(copied) {
 export const markdownOf = (names) => names.map((name) => `![](${SCHEME}${name})`).join(" ");
 
 /**
+ * Where what is dropped at `at` goes: `pos`, and the `table` it goes under
+ * rather than in the middle of, or null.
+ */
+export function dropPlace(state, at) {
+  const pos = Math.min(at, state.doc.length);
+  const table = tableAt(state, pos);
+  return { pos: table?.to ?? pos, table };
+}
+
+/**
  * The change that puts images in a note, where the caret is or, when they
- * were dropped, at `at`; under a table rather than in the middle of it.
+ * were dropped at `at`, where {@link dropPlace} says.
  */
 export function insertImages(state, names, at) {
   const insert = markdownOf(names);
   let { from, to } = state.selection.main;
   if (at !== null) {
-    from = Math.min(at, state.doc.length);
-    from = tableAt(state, from)?.to ?? from;
+    from = dropPlace(state, at).pos;
     to = from;
   }
   return {

@@ -14,7 +14,14 @@ import {
 } from "../lib/find.js";
 import { linkAt, typed } from "../lib/format.js";
 import { caretOf, lineOfCaret, pasted } from "../lib/helix.js";
-import { insertImages, markdownOf, noteFolder, replaceAddress, setFolder } from "../lib/images.js";
+import {
+  dropPlace,
+  insertImages,
+  markdownOf,
+  noteFolder,
+  replaceAddress,
+  setFolder,
+} from "../lib/images.js";
 import { FORMATS, KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
@@ -45,7 +52,7 @@ import { Columns } from "./columns.js";
 import { collapse, extendRows, Helix, runKey } from "./helix.js";
 import { Picture } from "./picture.js";
 import { scroller } from "./scroller.js";
-import { drawnTables, enterTable, goToRow } from "./table.js";
+import { drawnTables, enterTable, goToRow, rowsAt } from "./table.js";
 
 /** A bullet, a checkbox, a divider or the language of a block, in place of its mark. */
 class Sign extends WidgetType {
@@ -350,6 +357,11 @@ export class Editor {
       blockNames,
       pickImage,
     } = options;
+    /** Where images being dragged over the note would go. */
+    this.dropMark = document.createElement("div");
+    this.dropMark.className = "drop-mark";
+    this.dropMark.hidden = true;
+    parent.after(this.dropMark);
     this.helix = new Helix(options.actions, (normal) => {
       this.helix.sync(this.page);
       options.onMode(normal);
@@ -510,10 +522,43 @@ export class Editor {
 
   // Images (FR-86, FR-87)
 
+  /** The view at the point `x`, `y` of the window. */
+  viewAt(x, y) {
+    const there = document.elementFromPoint(x, y);
+    return this.page.views.find(({ dom }) => dom.contains(there));
+  }
+
   /** Where in the note the point `x`, `y` of the window is, or null outside it. */
   placeAt(x, y) {
-    const view = this.page.views.find(({ dom }) => dom.contains(document.elementFromPoint(x, y)));
+    const view = this.viewAt(x, y);
     return view ? view.posAtCoords({ x, y }, false) : null;
+  }
+
+  /** Marks where images dropped at the point `x`, `y` would go; takes the mark out when nowhere. */
+  markDrop(x, y) {
+    const at = this.placeAt(x, y);
+    if (at === null) {
+      this.unmarkDrop();
+      return;
+    }
+    const view = this.viewAt(x, y);
+    const { pos, table } = dropPlace(view.state, at);
+    const row = table && rowsAt(view, table.from)?.at(-1);
+    const place = row ?? view.coordsAtPos(pos, 1) ?? view.coordsAtPos(pos, -1);
+    this.dropMark.hidden = !place;
+    if (place) {
+      this.dropMark.classList.toggle("under", Boolean(row));
+      Object.assign(this.dropMark.style, {
+        left: `${place.left}px`,
+        top: `${row ? row.bottom : place.top}px`,
+        width: row ? `${row.width}px` : "",
+        height: row ? "" : `${place.bottom - place.top}px`,
+      });
+    }
+  }
+
+  unmarkDrop() {
+    this.dropMark.hidden = true;
   }
 
   /** Puts in the note of tab `id` the images that came, or gives the one it had its new address. */

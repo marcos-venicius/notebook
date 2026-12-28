@@ -344,7 +344,8 @@ const replies = {
   moved: ({ from, to }) => manager.moved(from, to),
   taken: ({ name, folder }) => manager.taken(name, folder),
   dropped({ files, x, y }) {
-    const at = gate.open || modals.some(({ open }) => open) ? null : editor.placeAt(x, y);
+    editor.unmarkDrop();
+    const at = canDrop() ? editor.placeAt(x, y) : null;
     if (at !== null) {
       send({ type: "drop_images", id: active.id, files, at });
     }
@@ -516,6 +517,30 @@ $("note").addEventListener(
   },
   true,
 );
+/** Whether files may be dropped on the note now. */
+const canDrop = () => !gate.open && !modals.some(({ open }) => open);
+/** Shows where files being dragged would go. Text being dragged is the library's. */
+function drag({ dataTransfer, clientX, clientY }) {
+  if (canDrop() && ["Files", "text/uri-list"].some((type) => dataTransfer.types.includes(type))) {
+    editor.markDrop(clientX, clientY);
+  } else {
+    editor.unmarkDrop();
+  }
+}
+/** What on the page the drag is over. */
+let under = null;
+document.addEventListener("dragover", drag);
+// Over something else, there is no "dragover" until the pointer moves again.
+document.addEventListener("dragenter", (event) => {
+  under = event.target;
+  drag(event);
+});
+document.addEventListener("dragleave", ({ target }) => {
+  // What it was over is left after the next thing is entered.
+  if (target === under) {
+    editor.unmarkDrop();
+  }
+});
 $("note").addEventListener("view", ({ target }) => viewer.view(target));
 $("note").addEventListener("bring", ({ detail }) => {
   send({ type: "bring_image", id: active.id, ...detail });

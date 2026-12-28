@@ -26,7 +26,7 @@ Work is recorded under `## Unreleased` as it lands. A release renames that headi
   computer or of the internet.
 - Put an image in a note by pasting it, by pasting or dropping image files, or with "Image" in the `/`
   menu. It is copied to a folder kept with your notes, which an export takes too, and still shows when
-  the note is moved or opened in another program.
+  the note is moved or opened in another program. While you drag, a mark shows where it will go.
 - Click an image to see it over the whole window: the wheel zooms, and dragging moves it.
 - "Bring to Notebook", over an image from another folder or the internet, copies it to that folder.
   It is optional: for having the image with your notes, and offline.

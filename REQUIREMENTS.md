@@ -143,6 +143,9 @@ section 15.
   It works in a note not saved yet. When the image cannot be copied, the bar over the note says why
   and the note does not change. Several images come in together, one beside the other, or none does.
   Dropped on a table, they go under it.
+
+  While files are dragged over the note, a mark follows the pointer and shows where they would go: a
+  line between the letters, or one under the table. Where they cannot be dropped, there is none.
 - **FR-87** **Bringing an image in**, for who wants it with the notes. An image from anywhere else, such
   as another folder or the internet, shows where it is, and nothing asks for it to be moved. With the
   pointer over it, or the caret in it, a floating button, "Bring to Notebook", copies it to `.images`
