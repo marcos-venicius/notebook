@@ -74,9 +74,9 @@ M16,website,The site shows images in notes,FR-64,done,29f89fb
 M16,website,"The site shows version 2.0.0, with new screenshots","FR-64, FR-67, NFR-09",done,98c76fe
 M16,website,The site says that the sync with Google Drive is coming,FR-64,done,a2f8156
 M17,docs,Decide where the client ID and secret stay and what to do with no keyring,"FR-77, NFR-10",done,bb58a5e
-M17,ci,"A release has a binary, built by its workflow, and the scripts that install it",NFR-09,done,
-M17,packaging,"install.sh downloads the latest release, and builds only when asked to",NFR-04,done,
-M17,website,The site and the README install with one line,"FR-64, NFR-04",done,
+M17,ci,"A release has a binary, built by its workflow, and the scripts that install it",NFR-09,done,fd5a62b
+M17,packaging,"install.sh downloads the latest release, and builds only when asked to",NFR-04,done,fd5a62b
+M17,website,The site and the README install with one line,"FR-64, NFR-04",done,fd5a62b
 M17,tooling,"Google Cloud project: Drive API, desktop credential and sign-in screen published","FR-77, NFR-10",to do,
 M17,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",to do,
 M17,feature,"Send a note to Drive a few seconds after it is saved, and what was left once back online",FR-80,to do,
