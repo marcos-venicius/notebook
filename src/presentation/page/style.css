@@ -262,6 +262,16 @@ button:focus-visible {
   stroke-linejoin: round;
 }
 
+/* Open while the note on screen is not private, shut in color when it is (FR-70). */
+#lock-toggle.locked {
+  color: var(--accent);
+}
+
+#lock-toggle.locked .ajar,
+#lock-toggle:not(.locked) .shut {
+  display: none;
+}
+
 /* The tabs never wrap or scroll: they shrink together, and the + after them
    stays in reach. */
 .tab {
@@ -1318,7 +1328,7 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   min-height: 0;
 }
 
-/* What stands before a locked note (FR-70). The note keeps its size, for its
+/* What stands before a private note (FR-70). The note keeps its size, for its
    layout to be there when it shows. */
 #gate {
   position: absolute;
@@ -1347,15 +1357,23 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   color: var(--dim);
 }
 
-#gate-word {
-  width: 220px;
-  height: 34px;
-  padding: 0 12px;
-  text-align: center;
+/* Fills while Alt+L or the button is held; dom/gate.js moves it. */
+#gate-track {
+  width: 160px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--edge);
+}
+
+#gate-bar {
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
 }
 
 #gate[hidden],
-#gate-wrong[hidden],
 #opener-private[hidden] {
   display: none;
 }

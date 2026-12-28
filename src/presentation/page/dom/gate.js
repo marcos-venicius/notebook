@@ -1,6 +1,7 @@
-// What a tab shows in place of a locked note, until the word is typed (FR-70).
+// What a tab shows in place of a private note, until Alt+L or its button is
+// held long enough (FR-70).
 
-import { isWord, WORD } from "../lib/private.js";
+import { HOLD } from "../lib/private.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,23 +11,44 @@ export class Gate {
    * @param {() => void} leave gives the focus to the note
    */
   constructor(reveal, leave) {
+    this.reveal = reveal;
     this.leave = leave;
     /** The tab it stands in, or null when the note on screen shows. */
     this.tab = null;
-    this.field = $("gate-word");
-    this.field.placeholder = WORD;
-    this.field.addEventListener("input", () => {
-      $("gate-wrong").hidden = true;
-    });
-    $("gate").addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (isWord(this.field.value)) {
-        reveal(this.tab);
-      } else {
-        $("gate-wrong").hidden = false;
-        this.field.select();
+    /** The bar that fills while a key or the button is held. */
+    this.filling = null;
+    /** Whether what was held to the end is still down. */
+    this.spent = false;
+    this.button = $("gate-show");
+    this.listen();
+  }
+
+  listen() {
+    const { button } = this;
+    button.addEventListener("pointerdown", (event) => event.button === 0 && this.hold());
+    button.addEventListener("pointerleave", () => this.release());
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (!event.repeat) {
+          this.hold();
+        }
       }
     });
+    for (const type of ["pointerup", "pointercancel", "keyup", "blur"]) {
+      window.addEventListener(type, () => this.release());
+    }
+    // The key that showed the note goes on repeating, and must not write in it.
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (this.spent && event.repeat) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true,
+    );
   }
 
   get open() {
@@ -34,7 +56,26 @@ export class Gate {
   }
 
   focus() {
-    this.field.focus();
+    this.button.focus();
+  }
+
+  /** Begins to fill the bar; the note shows if nothing lets go before the end. */
+  hold() {
+    this.release();
+    this.filling = $("gate-bar").animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
+      duration: HOLD,
+    });
+    this.filling.onfinish = () => {
+      this.filling = null;
+      this.spent = true;
+      this.reveal(this.tab);
+    };
+  }
+
+  release() {
+    this.filling?.cancel();
+    this.filling = null;
+    this.spent = false;
   }
 
   /** Stands before the note of `tab`, or goes away when it may be seen. */
@@ -46,9 +87,11 @@ export class Gate {
     // Asked before the note stops taking the focus.
     const { activeElement, body } = document;
     const had = activeElement === body || $("sheet").contains(activeElement);
+    // Changing tabs lets go; the note that was just shown does not.
+    if (this.filling) {
+      this.release();
+    }
     this.tab = tab;
-    this.field.value = "";
-    $("gate-wrong").hidden = true;
     $("gate").hidden = !hidden;
     $("note").inert = hidden;
     $("sheet").classList.toggle("private", hidden);

@@ -379,6 +379,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                     note.revealed = true;
                 }
             }
+            Message::Hide { id } => {
+                if let Some(note) = self.desk.tabs_mut().get_mut(id) {
+                    note.revealed = false;
+                }
+            }
             Message::Save { id, text } => {
                 let reply = match self.desk.save(id, text) {
                     Ok(()) => Reply::Saved { id },
@@ -1769,6 +1774,10 @@ mod tests {
         assert_eq!(locks(&effects).1, ["a"]);
         let effects = session.receive(open("b.md"));
         assert_eq!(locks(&effects).1, ["a"], "still shown from another tab");
+        let effects = session.receive(Message::Hide { id: 1 });
+        assert_eq!(locks(&effects).1, ["a*"], "hidden again");
+        let effects = session.receive(Message::Reveal { id: 1 });
+        assert_eq!(locks(&effects).1, ["a"]);
         session.receive(Message::CloseTab { id: 1 });
         let effects = session.receive(open("a.md"));
         assert_eq!(locks(&effects).1, ["a*"], "hidden in a new tab");

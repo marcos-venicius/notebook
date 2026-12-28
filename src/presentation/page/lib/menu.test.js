@@ -10,13 +10,13 @@ const offered = (entry) =>
 
 test("on a note", () => {
   assert.deepEqual(offered({ folder: false }), [
-    ["manager.open open Enter", "manager.rename rename F2", "private.lock lock Alt+L"],
+    ["manager.open open Enter", "manager.rename rename F2", "private.lock lock "],
     ["manager.delete delete Delete"],
   ]);
 });
 
-test("on a locked note, and on a tab", () => {
-  const unlock = { label: "private.unlock", action: "lock", keys: "Alt+L" };
+test("on a private note, and on a tab", () => {
+  const unlock = { label: "private.unlock", action: "lock", keys: "" };
   assert.deepEqual(menuOf(t, { folder: false, locked: true })[0][2], unlock);
   assert.deepEqual(tabMenuOf(t, { locked: true }), [[unlock]]);
   assert.deepEqual(tabMenuOf(t, { locked: false }), [[{ ...unlock, label: "private.lock" }]]);

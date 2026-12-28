@@ -38,7 +38,6 @@ M11,website,"Project website, like csview's: features, screenshots of the app an
 M11,website,A window at the top that writes a note by itself,FR-65,done,1fae178
 M11,website,"The app's themes and languages, to choose on the site, and images that react to the mouse",FR-66,done,1fae178
 M11,website,"SEO and sharing: description, structured data, robots.txt, sitemap and an Open Graph image",FR-67,done,1fae178
-M12,bug,Tabs that are not the current one show their borders,FR-73,done,11d7c4d
 M12,feature,A file icon for notes in the note manager,FR-68,done,11d7c4d
 M12,feature,"Enter in NORMAL, and Ctrl+Enter anywhere, check or uncheck a task",FR-69,done,11d7c4d
 M12,feature,"Keys in the note manager: a, d, r and D",FR-71,done,11d7c4d
@@ -53,3 +52,7 @@ M14,feature,Export the notes and the settings to one zip file,FR-75,done,c4d3cd6
 M14,feature,"Import an export, asking what to do with each file that differs",FR-76,done,c4d3cd6
 M14,website,"The site shows version 1.1.0, with exporting and importing","FR-64, NFR-09",done,c4d3cd6
 M14,feature,The settings show the version of Notebook,FR-43,done,c4d3cd6
+M15,feature,"A lock button in the tab strip makes a note private, or no longer so","FR-38, FR-70",done,
+M15,feature,"Holding Alt+L or a button shows a private note, and Alt+L hides it",FR-70,done,
+M15,feature,A private note hides by itself after five minutes unused,FR-70,done,
+M15,website,The site shows how private notes are shown now,FR-64,done,

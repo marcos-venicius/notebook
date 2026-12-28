@@ -28,11 +28,11 @@ export function menuOf(t, entry) {
   return entry.folder ? [first, [rename], last] : [[...first, rename, lockItem(t, entry)], last];
 }
 
-/** What locks a note or takes its lock away (FR-70). */
+/** What makes a note private, or no longer so (FR-70). */
 const lockItem = (t, { locked }) => ({
   label: locked ? t("private.unlock") : t("private.lock"),
   action: "lock",
-  keys: "Alt+L",
+  keys: "",
 });
 
 /** What a right click offers on the tab of a note. */

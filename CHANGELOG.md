@@ -13,6 +13,16 @@ Versions follow [Semantic Versioning](https://semver.org):
 Work is recorded under `## Unreleased` as it lands. A release renames that heading to
 `## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
 
+## Unreleased
+
+- A lock button in the tab strip makes the note on screen private, or no longer so, and shows which it
+  is.
+- A private note is shown by holding `Alt+L`, or the button in its tab, for a second, instead of typing
+  `unlock`. Pressing `Alt+L` hides it at once.
+- A private note hides by itself after five minutes with nothing done in it.
+- `Alt+L` no longer makes a note private: that is done by the lock button and the menus. A note has to
+  be showing to stop being private.
+
 ## 1.1.0 — 2026-12-25
 
 - Export your notes and settings to one zip file, and import it in another machine, from the settings

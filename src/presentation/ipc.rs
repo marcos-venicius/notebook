@@ -76,8 +76,14 @@ pub enum Message {
         /// Whether it is to be locked.
         locked: bool,
     },
-    /// Show the locked note of a tab until the tab closes (FR-70).
+    /// Show the locked note of a tab, until it is hidden or the tab closes
+    /// (FR-70).
     Reveal {
+        /// The tab.
+        id: u64,
+    },
+    /// Hide the locked note of a tab again (FR-70).
+    Hide {
         /// The tab.
         id: u64,
     },

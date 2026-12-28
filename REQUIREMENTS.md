@@ -260,20 +260,31 @@ They work as in `csview`:
   note. A note opened from a tab that holds a new, empty note takes that tab's place.
 - **FR-73** Every tab shows its borders, so that its name and its × are seen to belong together. The
   current one still stands out, joined to the note under it.
-- **FR-70** **Private notes.** A note can be locked, so that it is not shown by accident. This is no
-  encryption and protects no data: the file is not changed, and any other program reads it.
-  - "Lock" and "Unlock" are in the menu of a note in the manager (FR-23) and in the one that a right
-    click on its tab opens. `Alt+L` does the same to the note on screen or, with the focus in the
-    manager, to the selected one. Only a note saved in the notes folder can be locked.
-  - A locked note has a lock beside its name in its tab, in "Open a note" and, in place of the file
-    icon, in the manager.
-  - In "Open a note", it has a lock and a text saying that it is private instead of the preview,
-    even when it is showing in a tab.
-  - Its tab has that text and a field: typing `unlock`, the same in both languages and in any case,
-    and `Enter` shows the note. It stays shown, through changes of tab, until the tab or Notebook is
-    closed, and keeps its lock. Locking a note that is open hides it at once. While it is hidden,
-    its words are not counted and it is not searched.
-  - Which notes are locked is kept with what Notebook remembers between runs (FR-56). The lock
+- **FR-70** **Private notes.** A note can be private, so that it is not shown by accident. This is no
+  encryption and protects no data: the file is not changed, and any other program reads it. Whether a
+  note is private and whether it shows now are two things, each with its own control.
+  - **Private or not.** "Make private" and "Stop being private" are in the menu of a note in the
+    manager (FR-23) and in the one that a right click on its tab opens. The lock button in the tab
+    strip does the same to the note on screen: it shows an open lock or, when the note is private, a
+    shut one, in color, and is always enabled. Only a note saved in the notes folder can be private:
+    for any other, the button says so. Making private a note that is open hides it at once.
+  - A note that is hidden, or in no tab, does not stop being private, since that would show it: the
+    button and the menus say that it has to be shown first.
+  - **Showing or hiding.** A private note is hidden when it is opened, and when Notebook starts. Its
+    tab has a lock, a text saying that it is private and a "Show" button. Holding `Alt+L` for a
+    second, or the button, with the mouse or with `Enter` or `Space`, fills a bar and shows the note.
+    Letting go before the end empties the bar and changes nothing. What is held after the end does
+    nothing, and types nothing in the note.
+  - `Alt+L` hides at once the private note on screen, if it shows. It is always about the note on
+    screen, also with the focus in the manager, and does nothing to a note that is not private.
+  - A private note hides by itself after 5 minutes with nothing done in it: no key, click or wheel.
+    Each tab counts its own time, also while another is on screen, and coming back to it starts the
+    count again. The time the computer is asleep counts. Hiding a note keeps its unsaved changes and
+    its undo history. While it is hidden, its words are not counted and it is not searched.
+  - A private note has a lock beside its name in its tab, in "Open a note" and, in place of the file
+    icon, in the manager. In "Open a note", it has a lock and a text saying that it is private instead
+    of the preview, even when it is showing in a tab.
+  - Which notes are private is kept with what Notebook remembers between runs (FR-56). The lock
     follows a note renamed or moved in Notebook, alone or with its folder, goes when the note is
     deleted or replaced, and is lost when another program renames or moves it.
 - **FR-29** Each tab keeps its own state: undo history, caret, scroll position and zoom.
@@ -337,8 +348,8 @@ They work as in `csview`:
 ## 10. Interface
 
 - **FR-38** The window holds only the tab strip, the page and a status line. There is no
-  toolbar. The tab strip has the manager's button on its left and, on its right, full
-  width, help and settings, in that order. Each button's tooltip shows its shortcut.
+  toolbar. The tab strip has the manager's button on its left and, on its right, lock
+  (FR-70), full width, help and settings, in that order. Each button's tooltip shows its shortcut.
 - **FR-39** The status line shows the note's folder and name, and its word count. The zoom takes
   the count's place while it is not 100%. The folder is shown from the notes folder, and whole for
   a note outside it. With the keys of Helix, the mode comes first (FR-46). Marks, tags and addresses of links are not counted as words.
@@ -430,7 +441,7 @@ They work as in `csview`:
 | `Ctrl+Space`                          | Open a note                      |
 | `Ctrl+Shift+E`                        | Note manager                     |
 | `Alt+E`                               | Go to the manager, or back       |
-| `Alt+L`                               | Lock / unlock the note           |
+| `Alt+L`                               | Show (hold) / hide private note  |
 | `Ctrl+S`                              | Save                             |
 | `Ctrl+T` / `Ctrl+W`                   | New tab / close tab              |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab`         | Next / previous tab              |

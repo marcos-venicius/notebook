@@ -3,6 +3,7 @@
 // (presentation/session.rs).
 
 import { translator } from "../lib/i18n.js";
+import { lockStep, revealStep, Uses } from "../lib/private.js";
 import { actionOf, keysOf } from "../lib/shortcuts.js";
 import { outcome } from "../lib/transfer.js";
 import { wordsIn } from "../lib/words.js";
@@ -30,6 +31,16 @@ const t = (key, values) => translate(key, values);
 let collator;
 const compare = (a, b) => collator.compare(a, b);
 
+/** Names a button, or another element, and shows a button's shortcut. */
+function putLabel(element) {
+  const label = t(element.dataset.i18nLabel);
+  element.setAttribute("aria-label", label);
+  if (element.tagName === "BUTTON") {
+    const { shortcut } = element.dataset;
+    element.title = shortcut ? `${label} (${keysOf(shortcuts, shortcut).at(-1)})` : label;
+  }
+}
+
 /** Puts the interface text in place, in the page's language. */
 function putTexts() {
   collator = new Intl.Collator(document.documentElement.lang, { numeric: true });
@@ -40,12 +51,7 @@ function putTexts() {
     element.placeholder = t(element.dataset.i18nPlaceholder);
   }
   for (const element of document.querySelectorAll("[data-i18n-label]")) {
-    const label = t(element.dataset.i18nLabel);
-    element.setAttribute("aria-label", label);
-    if (element.tagName === "BUTTON") {
-      const { shortcut } = element.dataset;
-      element.title = shortcut ? `${label} (${keysOf(shortcuts, shortcut).at(-1)})` : label;
-    }
+    putLabel(element);
   }
 }
 putTexts();
@@ -93,17 +99,43 @@ function focusNote() {
   }
 }
 const gate = new Gate(
-  (id) => send({ type: "reveal", id }),
+  (id) => {
+    if (failures.get(id) === t("private.show_first")) {
+      fail(id, undefined);
+    }
+    send({ type: "reveal", id });
+  },
   () => editor.focus(),
 );
 
-/** Locks the note of a tab or of the manager, or takes its lock away. */
-function lock({ path, locked }) {
-  if (path) {
-    send({ type: "lock", path, locked: !locked });
+/** Makes the note of a tab or of the manager private, or no longer so. */
+function lock(note) {
+  const step = lockStep(note, tabs);
+  if (step === "toggle") {
+    send({ type: "lock", path: note.path, locked: !note.locked });
   } else {
-    fail(active.id, t("private.no_file"));
+    fail(active.id, t(`private.${step}`));
   }
+}
+
+/** Hides the private notes that nobody has used for a while. */
+const uses = new Uses();
+function hideUnused() {
+  for (const id of uses.due(Date.now())) {
+    send({ type: "hide", id });
+  }
+}
+setInterval(hideUnused, 1000);
+for (const type of ["keydown", "pointerdown", "wheel"]) {
+  window.addEventListener(
+    type,
+    ({ target }) => {
+      if (active && $("sheet").contains(target)) {
+        uses.touch(active.id, Date.now());
+      }
+    },
+    { capture: true, passive: true },
+  );
 }
 const strip = new TabStrip($("tabs-list"), t, send, menu, lock);
 const closing = new CloseQuestion(t, (choice, ids) => {
@@ -228,6 +260,14 @@ function setWide(wide) {
   laterRemember();
 }
 
+/** The lock button: open or shut, as the note on screen is private or not (FR-70). */
+function drawLock() {
+  const button = $("lock-toggle");
+  button.classList.toggle("locked", active.locked);
+  button.dataset.i18nLabel = active.locked ? "private.unlock" : "private.lock";
+  putLabel(button);
+}
+
 function fail(id, text) {
   if (text === undefined) {
     failures.delete(id);
@@ -298,12 +338,18 @@ const replies = {
   refused: ({ reason }) => manager.refused(reason),
   tabs({ tabs: list, active: id }) {
     const starts = active === null;
+    const cameBack = active?.id !== id;
     tabs = list;
     active = tabs.find((tab) => tab.id === id);
+    uses.keep(tabs, Date.now());
+    if (cameBack) {
+      uses.touch(id, Date.now());
+    }
     editor.keepOnly(tabs.map((tab) => tab.id));
     editor.show(id);
     gate.draw(active);
     strip.draw(tabs, id);
+    drawLock();
     bar.draw(active, failures.get(id));
     drawStatus();
     find.draw();
@@ -355,11 +401,12 @@ const actions = {
     send({ type: "new_tab" });
     focusNote();
   },
-  lock() {
-    // In the manager the keys act on what is selected there.
-    const note = manager.focused === undefined ? active : manager.focused;
-    if (note && !note.folder) {
-      lock(note);
+  reveal() {
+    const step = revealStep(active);
+    if (step === "hold") {
+      gate.hold();
+    } else if (step === "hide") {
+      send({ type: "hide", id: active.id });
     }
   },
   save: () => send({ type: "save", id: active.id, text: editor.textToSave(active.id) }),
@@ -389,6 +436,10 @@ scroller($("help").querySelector("nav"));
 scroller($("help-pane"), { keys: $("help") });
 
 $("manager-toggle").addEventListener("click", actions.manager);
+$("lock-toggle").addEventListener("click", () => {
+  lock(active);
+  focusNote();
+});
 $("wide-toggle").addEventListener("click", () => {
   actions.wide();
   focusNote();

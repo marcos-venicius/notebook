@@ -50,8 +50,8 @@ Notes and folders:
   Delete: [D] [Delete]
   Move: [drag]
   New note or new folder: [a] [d] [right click]
-  Lock a note, or take its lock away: [Alt+L] [right click]
-  See a locked note: [unlock]
+  Make a note private, or no longer so: [right click]
+  Show or hide a private note: [Alt+L]
   When the name is taken:
   Folder changed by another program:
 Tabs:
