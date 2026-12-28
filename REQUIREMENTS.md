@@ -671,6 +671,9 @@ person's own Drive.
   whole Drive. Disconnecting stops the sync and leaves the notes where they are, here and in Drive.
   - The browser comes back to a port of this computer, open only during the sign-in, which only the
     answer to that sign-in gets through. The user has ten minutes, and can give up in the settings.
+  - The button to sign in is the one of Google's branding guidelines, which the verification of the app
+    asks for: "Sign in with Google", with the logo and the colors that Google gives. The font is the
+    interface's.
   - The settings say which account is connected, by its email, when it has to sign in again, and what
     went wrong. A Notebook built with no credentials does not show the sync.
   - Disconnecting forgets the access on this computer alone. It does not ask Google to revoke it, which

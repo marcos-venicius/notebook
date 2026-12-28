@@ -1164,6 +1164,29 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   margin: 0 0 8px;
 }
 
+/* The colors, the sizes and the logo are Google's, from its branding guidelines. */
+#settings .google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 40px;
+  border-color: light-dark(#747775, #8e918f);
+  background: light-dark(#ffffff, #131314);
+  color: light-dark(#1f1f1f, #e3e3e3);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+#settings .google:hover {
+  background: light-dark(#f2f2f2, #1f1f20);
+}
+
+.google img {
+  width: 20px;
+  height: 20px;
+}
+
 #sync-note:empty {
   display: none;
 }

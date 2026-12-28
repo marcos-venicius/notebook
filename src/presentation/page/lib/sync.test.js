@@ -11,7 +11,7 @@ test("each state says what it is and what can be done", () => {
   assert.deepEqual(actions("waiting"), [["close.cancel", "cancel_connect"]]);
   assert.deepEqual(actions("on"), [["sync.disconnect", "disconnect"]]);
   assert.deepEqual(actions("again"), [
-    ["sync.sign_in", "connect"],
+    ["sync.connect", "connect"],
     ["sync.disconnect", "disconnect"],
   ]);
 });

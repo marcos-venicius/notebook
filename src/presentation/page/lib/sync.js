@@ -5,7 +5,7 @@ const ACTIONS = {
   waiting: [["close.cancel", "cancel_connect"]],
   on: [["sync.disconnect", "disconnect"]],
   again: [
-    ["sync.sign_in", "connect"],
+    ["sync.connect", "connect"],
     ["sync.disconnect", "disconnect"],
   ],
 };

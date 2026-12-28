@@ -78,7 +78,7 @@ M17,ci,"A release has a binary, built by its workflow, and the scripts that inst
 M17,packaging,"install.sh downloads the latest release, and builds only when asked to",NFR-04,done,fd5a62b
 M17,website,The site and the README install with one line,"FR-64, NFR-04",done,fd5a62b
 M17,tooling,"Google Cloud project: Drive API, desktop credential and sign-in screen published","FR-77, NFR-10",doing,
-M17,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",doing,
+M17,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",done,0693553
 M17,feature,"Send a note to Drive a few seconds after it is saved, and what was left once back online",FR-80,to do,
 M17,feature,"Look for changes in Drive on opening and on focus, and update notes that are in no tab",FR-78,to do,
 M17,feature,"A note changed on another computer cannot be edited until reloaded, keeping a copy of what was not sent",FR-79,to do,

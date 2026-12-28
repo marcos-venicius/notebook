@@ -464,8 +464,8 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             News::SignInAt(address) => return vec![Effect::Browse(address)],
             // One disconnected meanwhile stays so.
             News::Access(here) => {
-                if here && self.state.account.is_some() {
-                    self.sync = Sync::In { kept: true };
+                if !here && self.sync != Sync::Waiting {
+                    self.sync = Sync::Out;
                 }
             }
             News::Connected { email, kept } => {
@@ -505,14 +505,18 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         })
     }
 
-    /// How the sync is when Notebook opens. The keyring says whether the
-    /// account is still signed in.
-    fn start_sync(&self) -> Vec<Effect> {
-        match (self.sync, &self.state.account) {
-            (Sync::Absent, _) => Vec::new(),
-            (_, None) => vec![self.told_sync(None, None)],
-            (_, Some(_)) => vec![Effect::Cloud(Order::Look)],
+    /// How the sync is when Notebook opens. An account is taken as signed in
+    /// until the keyring says it is not, which may take as long as the user
+    /// takes to unlock it.
+    fn start_sync(&mut self) -> Vec<Effect> {
+        if self.sync == Sync::Absent {
+            return Vec::new();
         }
+        if self.state.account.is_none() {
+            return vec![self.told_sync(None, None)];
+        }
+        self.sync = Sync::In { kept: true };
+        vec![self.told_sync(None, None), Effect::Cloud(Order::Look)]
     }
 
     /// Brings in the image `files`, for `errand` (FR-86, FR-87).
@@ -2495,13 +2499,21 @@ mod tests {
         let mut session = syncing(&store, Some(ANA));
         let effects = session.receive(Message::Ready);
         assert!(effects.contains(&Effect::Cloud(Order::Look)));
+        // The keyring may take long to answer.
+        assert!(effects.contains(&Effect::Tell(sync("on", Some(ANA)))));
+        assert_eq!(
+            session.hear(News::Access(true)),
+            [Effect::Tell(sync("on", Some(ANA)))]
+        );
         assert_eq!(
             session.hear(News::Access(false)),
             [Effect::Tell(sync("again", Some(ANA)))]
         );
+        // An answer that comes late does not stop a sign-in.
+        session.receive(Message::Connect);
         assert_eq!(
-            session.hear(News::Access(true)),
-            [Effect::Tell(sync("on", Some(ANA)))]
+            session.hear(News::Access(false)),
+            [Effect::Tell(sync("waiting", Some(ANA)))]
         );
     }
 

@@ -83,6 +83,14 @@ export class SettingsScreen extends Modal {
       button.type = "button";
       button.className = "secondary";
       button.textContent = this.t(key);
+      if (type === "connect") {
+        // As Google asks of who signs in with it.
+        button.classList.add("google");
+        const logo = document.createElement("img");
+        logo.src = "/google.png";
+        logo.alt = "";
+        button.prepend(logo);
+      }
       button.addEventListener("click", () => this.send({ type }));
       return button;
     });
