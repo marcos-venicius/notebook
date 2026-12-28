@@ -6,8 +6,9 @@ A minimalist desktop app for notes. You type Markdown and always see it formatte
 preview to switch to and no source to go back to. Notes are plain `.md` files, in a folder you
 choose, and Notebook only saves when you ask.
 
-One small Rust binary for Linux. It draws with the system's own webview: no browser bundled, and
-nothing is ever sent to or fetched from the network.
+One small Rust binary for Linux. It draws with the system's own webview: no browser bundled, no account
+and no telemetry. The only thing it gets from the network is an image of the internet that you put in
+a note.
 
 See it at <https://marcos-venicius.github.io/notebook/>.
 
@@ -20,6 +21,9 @@ See it at <https://marcos-venicius.github.io/notebook/>.
 - **Tables** you write in directly: `Tab` goes from cell to cell, a `+` adds a row or a column, and
   a right click inserts, aligns or deletes.
 - **A menu of blocks**: type `/` in an empty line, for when you do not recall the mark.
+- **Images** show in the note. Paste one, drop it or pick it from the menu, and it is kept in a folder with
+  your notes. Those of the internet show too, and can be brought into that folder, if you want them
+  offline. Click one to see it over the whole window, and zoom with the wheel.
 - **Tabs**, each with its own undo history and zoom.
 - **A note manager** (`Ctrl+Shift+E`) to create, rename, move and delete notes and folders. What
   you delete goes to the system's trash.
@@ -35,7 +39,7 @@ See it at <https://marcos-venicius.github.io/notebook/>.
 - **Export and import.** One zip file takes your notes, their folders and your settings to another
   machine. What differs there is asked about, file by file.
 - **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
-- **Nothing in a file is lost.** Markdown that Notebook does not format, such as images, shows as
+- **Nothing in a file is lost.** Markdown that Notebook does not format, such as HTML, shows as
   text and is written back as it was. A note changed by another program offers to reload.
 - **Light and dark themes** (Sereno), following the system or chosen, and the interface in English
   or Brazilian Portuguese.

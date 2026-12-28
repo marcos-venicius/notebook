@@ -3,9 +3,11 @@
 // (presentation/session.rs).
 
 import { translator } from "../lib/i18n.js";
+import { isForRust } from "../lib/images.js";
 import { lockStep, revealStep, Uses } from "../lib/private.js";
 import { actionOf, keysOf } from "../lib/shortcuts.js";
 import { outcome } from "../lib/transfer.js";
+import { cleaned, unusedQuestion } from "../lib/unused.js";
 import { wordsIn } from "../lib/words.js";
 import { percentOf, wheelSteps } from "../lib/zoom.js";
 import { Ask } from "./ask.js";
@@ -22,6 +24,7 @@ import { Opener } from "./opener.js";
 import { scroller } from "./scroller.js";
 import { SettingsScreen } from "./settings.js";
 import { TabStrip } from "./tabs.js";
+import { Viewer } from "./viewer.js";
 import { Welcome } from "./welcome.js";
 
 const $ = (id) => document.getElementById(id);
@@ -74,6 +77,7 @@ const editor = new Editor($("note"), {
   shortcuts,
   blockNames: JSON.parse($("block-names").textContent),
   styleNonce,
+  pickImage: () => send({ type: "pick_images", id: active.id }),
   openLink: (address) => send({ type: "open_link", address }),
   onModified: (id, modified) => send({ type: "modified", id, modified }),
   // Those of the shortcuts, which are further down.
@@ -167,10 +171,10 @@ const manager = new Manager(t, compare, {
   lock,
   fail: (text) => fail(active.id, text),
 });
-const preview = new Preview($("preview"), styleNonce);
+const preview = new Preview($("preview"), styleNonce, t);
 const opener = new Opener(t, compare, {
   open: openNote,
-  show: (text) => preview.show(text),
+  show: (text, folder) => preview.show(text, folder),
   preview(path) {
     // What is in a tab may not be on disk yet.
     const tab = tabs.find((tab) => tab.path === path);
@@ -187,11 +191,16 @@ const welcome = new Welcome(t, {
   bringIn: (folder) => send({ type: "import", folder }),
 });
 
-const settings = new SettingsScreen(t, send);
+/** What every tab has, unsaved changes included. */
+const textsOfTabs = () => tabs.map(({ id }) => editor.textOf(id));
+const settings = new SettingsScreen(t, send, () =>
+  send({ type: "find_unused", texts: textsOfTabs() }),
+);
 const help = new HelpScreen(t, shortcuts);
 
 /** The dialogs that open over the app, but for the question about closing. */
-const modals = [conflicts, ask, opener, settings, help];
+const viewer = new Viewer();
+const modals = [conflicts, ask, opener, settings, help, viewer];
 
 /** Says how an export or an import went. */
 const tell = (reply) => ask.ask(outcome(t, reply), () => {});
@@ -334,6 +343,28 @@ const replies = {
   created: ({ path }) => manager.created(path),
   moved: ({ from, to }) => manager.moved(from, to),
   taken: ({ name, folder }) => manager.taken(name, folder),
+  dropped({ files, x, y }) {
+    const at = gate.open || modals.some(({ open }) => open) ? null : editor.placeAt(x, y);
+    if (at !== null) {
+      send({ type: "drop_images", id: active.id, files, at });
+    }
+  },
+  brought(reply) {
+    editor.bring(reply);
+    fail(reply.id, undefined);
+  },
+  not_brought({ id, reason }) {
+    fail(id, reason === null ? t("bar.not_image") : t("bar.not_brought", { reason }));
+  },
+  unused({ count, size }) {
+    ask.ask(unusedQuestion(t, { count, size }, document.documentElement.lang), (action) => {
+      if (action) {
+        send({ type: "clean_unused", texts: textsOfTabs() });
+      }
+    });
+  },
+  cleaned: (reply) => ask.ask(cleaned(t, reply), () => {}),
+  not_cleaned: (reply) => ask.ask(cleaned(t, reply), () => {}),
   bad_name: ({ why }) => manager.badName(why),
   refused: ({ reason }) => manager.refused(reason),
   tabs({ tabs: list, active: id }) {
@@ -346,8 +377,13 @@ const replies = {
       uses.touch(id, Date.now());
     }
     editor.keepOnly(tabs.map((tab) => tab.id));
-    editor.show(id);
+    // The images of a private note are not asked for while it is hidden.
+    editor.show(id, active.hidden ? null : active.folder);
     gate.draw(active);
+    if (active.hidden) {
+      // Nothing of a private note stays in sight.
+      viewer.hide();
+    }
     strip.draw(tabs, id);
     drawLock();
     bar.draw(active, failures.get(id));
@@ -468,6 +504,22 @@ $("note").addEventListener(
   },
   { capture: true, passive: false },
 );
+// An image that was copied is for Rust to read, which the page may not (FR-86).
+$("note").addEventListener(
+  "paste",
+  (event) => {
+    if (isForRust(event.clipboardData)) {
+      event.preventDefault();
+      event.stopPropagation();
+      send({ type: "paste_images", id: active.id });
+    }
+  },
+  true,
+);
+$("note").addEventListener("view", ({ target }) => viewer.view(target));
+$("note").addEventListener("bring", ({ detail }) => {
+  send({ type: "bring_image", id: active.id, ...detail });
+});
 // The system's menu never opens: its "Reload" would lose every note.
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 // Captured, so that the editor does not see them first.

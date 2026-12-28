@@ -1,6 +1,7 @@
 //! The messages between the page and Rust, as JSON.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,44 @@ pub enum Message {
         /// Its tab.
         id: u64,
     },
+    /// Put in a note the images that were copied (FR-86).
+    PasteImages {
+        /// Its tab.
+        id: u64,
+    },
+    /// Ask for image files, to be put in a note (FR-86).
+    PickImages {
+        /// Its tab.
+        id: u64,
+    },
+    /// Put in a note the image files dropped on it (FR-86).
+    DropImages {
+        /// Its tab.
+        id: u64,
+        /// The files.
+        files: Vec<PathBuf>,
+        /// Where in the note.
+        at: usize,
+    },
+    /// Bring in the image that a note has from somewhere else (FR-87).
+    BringImage {
+        /// Its tab.
+        id: u64,
+        /// The image's address.
+        address: String,
+        /// Where in the note it is.
+        at: usize,
+    },
+    /// Look for the images that no note has (FR-88).
+    FindUnused {
+        /// The texts of the tabs.
+        texts: Vec<String>,
+    },
+    /// Send them to the trash (FR-88).
+    CleanUnused {
+        /// The texts of the tabs.
+        texts: Vec<String>,
+    },
     /// Use this language, theme or keys from now on (FR-43); what is not said stays.
     Settings {
         /// The interface language.
@@ -174,6 +213,17 @@ pub enum Message {
         /// Each tab.
         tabs: Vec<TabRead>,
     },
+}
+
+/// Where the images being brought in go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Errand {
+    /// The tab.
+    pub id: u64,
+    /// Where in the note; where the caret is when there is none.
+    pub at: Option<usize>,
+    /// The address of the image, already in the note, that they are.
+    pub address: Option<String>,
 }
 
 /// How the note of a tab is being read.
@@ -282,6 +332,49 @@ pub enum Reply {
         folder: String,
         /// Every note and folder in it.
         entries: Vec<EntryView>,
+    },
+    /// Image files were dropped on the window.
+    Dropped {
+        /// The files.
+        files: Vec<PathBuf>,
+        /// Where, in the page.
+        x: i32,
+        /// Where, in the page.
+        y: i32,
+    },
+    /// Images are now in the folder of images (FR-86, FR-87).
+    Brought {
+        /// Where they go.
+        #[serde(flatten)]
+        errand: Errand,
+        /// Their names.
+        names: Vec<String>,
+    },
+    /// No image was brought in.
+    NotBrought {
+        /// The tab.
+        id: u64,
+        /// Why, or none when it is no image.
+        reason: Option<String>,
+    },
+    /// What there is to clean (FR-88).
+    Unused {
+        /// How many images no note has.
+        count: usize,
+        /// How many bytes they take.
+        size: usize,
+    },
+    /// Images went to the trash.
+    Cleaned {
+        /// How many.
+        count: usize,
+    },
+    /// Images were not cleaned.
+    NotCleaned {
+        /// The note, or folder, that cannot be read, when that is why.
+        note: Option<String>,
+        /// What the disk said, when that is why.
+        reason: Option<String>,
     },
     /// A note was opened in a tab, with this text.
     Opened {
@@ -507,6 +600,30 @@ mod tests {
         assert_eq!(
             decode(r#"{"type":"import_answer","choices":null}"#),
             Some(Message::ImportAnswer { choices: None })
+        );
+    }
+
+    #[test]
+    fn images_come_and_say_where_they_go() {
+        assert_eq!(
+            decode(r#"{"type":"drop_images","id":1,"files":["/a.png"],"at":2}"#),
+            Some(Message::DropImages {
+                id: 1,
+                files: vec!["/a.png".into()],
+                at: 2,
+            })
+        );
+        let brought = Reply::Brought {
+            errand: Errand {
+                id: 1,
+                at: Some(2),
+                address: None,
+            },
+            names: vec!["a.png".to_owned()],
+        };
+        assert_eq!(
+            brought.script(),
+            r#"window.notebook({"type":"brought","id":1,"at":2,"address":null,"names":["a.png"]})"#
         );
     }
 

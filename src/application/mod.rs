@@ -2,6 +2,7 @@
 //! settings, export and import. They reach files and settings only through ports (traits).
 
 pub mod desk;
+pub mod images;
 pub mod manager;
 pub mod notes;
 pub mod ports;

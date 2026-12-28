@@ -8,8 +8,9 @@ import { EditorView, keymap, Prec } from "../vendor/codemirror.js";
 /**
  * @param {(key: string) => string} t
  * @param {Record<string, string[]>} names each block's names, in every language
+ * @param {() => void} pickImage asks for the image to put there
  */
-export function blockMenu(t, names) {
+export function blockMenu(t, names, pickImage) {
   const element = document.getElementById("blocks");
   let blocks = [];
   let at = 0;
@@ -25,8 +26,12 @@ export function blockMenu(t, names) {
   };
 
   const insert = (view, index) => {
-    view.dispatch(insertBlock(view.state, blocks[index].name), { scrollIntoView: true });
+    const { name } = blocks[index];
+    view.dispatch(insertBlock(view.state, name), { scrollIntoView: true });
     view.focus();
+    if (name === "image") {
+      pickImage();
+    }
   };
 
   const itemOf = (view, { name, keys }, index) => {

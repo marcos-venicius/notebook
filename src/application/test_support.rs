@@ -17,9 +17,15 @@ pub struct Memory {
     links: RefCell<BTreeMap<PathBuf, PathBuf>>,
     trash: RefCell<Vec<PathBuf>>,
     refuses: Cell<bool>,
+    seconds: Cell<u32>,
 }
 
 impl Memory {
+    /// The time of the next [`NoteStore::mark`]: a second after the last.
+    pub fn next_time(&self) -> String {
+        format!("20261228T14{:04}Z", self.seconds.get() + 1)
+    }
+
     #[must_use]
     pub fn with(path: &str, bytes: &[u8]) -> Self {
         let memory = Self::default();
@@ -125,6 +131,13 @@ impl NoteStore for &Memory {
                 folder: self.is_folder(inside),
             })
             .collect())
+    }
+
+    fn mark(&self, bytes: &[u8]) -> (String, String) {
+        let time = self.next_time();
+        self.seconds.set(self.seconds.get() + 1);
+        let code = bytes.iter().map(|&byte| u32::from(byte)).sum::<u32>();
+        (time, format!("{code:08x}"))
     }
 
     fn create_folder(&self, path: &Path) -> io::Result<()> {

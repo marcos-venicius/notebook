@@ -8,7 +8,7 @@ The application is called **Notebook** and the binary **`notebook`**. It belongs
 family as `mark` and `csview`.
 
 What is agreed but not built yet is in sections 14 and 15. What is still to be decided is in
-section 16.
+section 15.
 
 ---
 
@@ -34,15 +34,16 @@ section 16.
   with a page marker, follows the family's rules: flat, one `<rect>` in `#1f6feb` and one white
   `<path>`. It is `assets/notebook.svg`, and `scripts/icon.sh` draws its PNG.
 - **NFR-05** Every new dependency needs an explicit reason.
-- **NFR-06** Nothing leaves the machine: no network request, no telemetry. The page's Content
-  Security Policy allows only the app's own assets, and the styles the editor's library makes,
+- **NFR-06** Nothing of the user leaves the machine: no telemetry, and no network request but for the
+  images of the internet that a note has (FR-83, FR-87). The page's Content Security Policy allows
+  only those images, the app's own assets, and the styles the editor's library makes,
   under a nonce that is new every time the app opens.
 - **NFR-07** The same checks as `csview`: a `commit-msg` hook, strict formatters and linters at
   pinned versions, `scripts/check.sh`, and mutation testing scoped to what changed.
 - **NFR-08** The editor is **built on CodeMirror 6** (MIT), not written from scratch. Its bundle is
   built once, pinned to a version and kept in the repository with its license and the commands
   that made it, as `mark` does with mermaid, so building Notebook needs no npm. It runs under
-  NFR-06: no `eval` and no network.
+  NFR-06: no `eval`, and no request of its own.
 - **NFR-09** **Releases.** Versions follow Semantic Versioning, written in `Cargo.toml` and on the
   website. A release renames `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z — YYYY-MM-DD` and is
   tagged `vX.Y.Z`. Pushing the tag publishes it on GitHub, marked as the latest, with that section as
@@ -118,16 +119,49 @@ section 16.
   the caret goes with it. With a selection, it is dropped.
 - **FR-63** The page follows the caret: a key that moves it, or types, scrolls as far as it takes to
   show it, also in a table's cell. On the first line, the page goes all the way up.
-- **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (images,
-  raw HTML and so on) is shown as plain text and is written back unchanged. Opening a
+- **FR-12** **Nothing in a file is lost.** Markdown that Notebook does not support (raw HTML,
+  formulas and so on) is shown as plain text and is written back unchanged. Opening a
   note and saving it with no edits leaves the file identical, byte for byte.
   A file that is not UTF-8 text is not opened, since showing and saving it could lose some of it.
+- **FR-83** **Images show in the note.** `![text](address)` shows the image: PNG, JPEG, GIF, WebP and SVG.
+  - It has its own size, up to the width of the text, and follows the zoom.
+  - With the caret in it, its Markdown shows too, dimmed, as any other mark (FR-04).
+  - One that is not found, or cannot be read, shows as a box with its text and its address.
+  - The preview of "Open a note" (FR-25) shows images too. Those of a private note that is hidden are
+    hidden with it (FR-70). In a table's cell an image stays as text.
+  - An image of the internet (`http`, `https`) shows like any other, with no need to bring it in: it is
+    asked of its site when the note shows, without saying where from. Offline, it is a box. While a
+    private note is hidden, its images are not asked for.
+- **FR-86** **Putting an image in a note.** Each way copies the image to `.images` and writes it where the
+  caret is, or where it was dropped, as one change to undo:
+  - pasting an image, such as a screenshot. When what was copied has text too, the text is pasted;
+  - pasting image files copied in the system's file manager;
+  - dropping image files on the note;
+  - "Image" in the menu of blocks (FR-13), which opens the system's file dialog. Canceled, what was typed
+    after the `/` stays, selected.
+
+  It works in a note not saved yet. When the image cannot be copied, the bar over the note says why
+  and the note does not change. Several images come in together, one beside the other, or none does.
+  Dropped on a table, they go under it.
+- **FR-87** **Bringing an image in**, for who wants it with the notes. An image from anywhere else, such
+  as another folder or the internet, shows where it is, and nothing asks for it to be moved. With the
+  pointer over it, or the caret in it, a floating button, "Bring to Notebook", copies it to `.images`
+  and changes its address to `notebook://`. The change can be undone, and the first image stays where
+  it was.
+  - For an image of the internet, that is an extra: it downloads it, so that it shows offline too, and
+    goes on showing if its site takes it away.
+- **FR-89** **Seeing an image large.** A click on an image of the note shows it over the whole window, on a
+  dark backdrop, whole and at its own size at most.
+  - The wheel zooms it, up to 20 times, keeping what is under the pointer there, and dragging moves it.
+  - `Esc`, the × and a click outside the image close it, and so does its private note hiding (FR-70).
+  - The click leaves the caret where it was: its Markdown is reached by the arrows or a click beside
+    it. In the preview of FR-25 a click does nothing, and `Ctrl+click` opens a link as always (FR-08).
 
 ## 4. Inserting blocks with `/`
 
 - **FR-13** Typing `/` at the start of an empty paragraph opens a menu of blocks: heading,
-  list, numbered list, task list, table, quote, divider, code block and link. Each entry shows the
-  Markdown that does the same. Any empty line of the note will do, but not one inside a quote, a
+  list, numbered list, task list, table, quote, divider, code block, link and image (FR-86).
+  Each entry shows the Markdown that does the same. Any empty line of the note will do, but not one inside a quote, a
   list or code, where a `/` is only a `/`.
 - **FR-14** Typing narrows the list, `↑` and `↓` move, `Enter` or a click inserts and `Esc`
   closes, leaving the text typed. Names work in both languages whatever the interface's:
@@ -246,6 +280,39 @@ section 16.
     rest, each group by name. With nothing typed, every note is listed. At most 200 are drawn.
   - The preview of an open note shows it as it is in its tab, unsaved changes included.
 - **FR-26** Changes made to the folder outside the app show in the manager by themselves.
+- **FR-84** **The folder of images.** Images that come into Notebook are copied to `.images`, in the notes
+  folder. It is hidden, so the manager does not show it.
+  - Each is named after when it was put there, in UTC, and what is in it: `20261228T143205Z-3fa94c1b.png`
+    came in on December 28, 2026, at 14:32:05. By name, they are in the order they came in, and two
+    computers never give one name to two images. The code is the start of the SHA-256 of the file.
+  - An image that is already there is not copied again: the one there is used, with its first date.
+  - Nothing is deleted from it by itself, not even when no note has the image any more: another note,
+    or undo, may still need it. FR-88 is how the user cleans it.
+  - An export takes it, though it leaves other hidden folders out (FR-75), and an import brings it in
+    (FR-76).
+- **FR-85** **`notebook://`.** In Notebook, the address of an image of that folder is `notebook://` and its
+  name, such as `notebook://20261228T143205Z-3fa94c1b.png`, in any note. It is how the address is shown
+  and typed, and is never what the file has: the file gets the path from the note to the image, such
+  as `../.images/20261228T143205Z-3fa94c1b.png`, so that other programs show the image
+  too (FR-20). The user never sees one become the other.
+  - The path is always relative to the note, never absolute, so that it works on another computer,
+    wherever its notes folder is.
+  - Reading a note turns the path into `notebook://`, and saving turns it back. Only the address of an
+    image is changed, never what is in a block of code or in the text.
+  - A note opened and saved with no edits is still the same, byte for byte (FR-12).
+  - Moving a note, or a folder, in Notebook writes the paths again in the files that need it. A note
+    with unsaved changes keeps them unsaved.
+  - After another program moves a note, its images are still found by their name in `.images`, and the
+    paths are put right the next time the note is saved.
+- **FR-88** **Cleaning unused images.** "Clean up unused images…" in the settings finds the images of
+  `.images` that no note has, such as those of notes deleted since.
+  - It says how many there are and how much space they take, and asks before doing anything. With
+    none, it says so.
+  - They go to the system's trash, as notes do (FR-24), so a note brought back from it can have its
+    images back too.
+  - An image is in use when its name is anywhere in a note of the notes folder, or in a tab, unsaved
+    changes included. When a note cannot be read, nothing is cleaned, and a dialog says which.
+  - Only images named as FR-84 says are cleaned: any other file in `.images` stays.
 
 ## 7. Tabs
 
@@ -364,7 +431,8 @@ They work as in `csview`:
   system's language, uses en-US when that is neither, and is the default. All its text comes from
   one translation file per language.
 - **FR-43** Settings (`Ctrl+,`): language, theme, the keys of Helix (FR-46), which are off by
-  default, notes folder, export (FR-75) and import (FR-76). Changes apply at once.
+  default, notes folder, export (FR-75), import (FR-76) and cleaning
+  unused images (FR-88). Changes apply at once.
   The folder is typed, as in the first run (FR-21), and is created when it does not exist. Changing
   it moves nothing, and the notes already open keep their tabs. At the bottom is the version of
   Notebook.
@@ -407,8 +475,8 @@ They work as in `csview`:
 - **FR-75** **Export.** "Export…" in the settings writes one zip file, where the system's file dialog
   says, to be imported in another machine.
   - It has the notes folder as it is on disk: notes, folders, empty ones too, and any other file,
-    such as images. Hidden files and folders stay out, as does what has a name that is not text, and
-    the zip itself when it is written there. What a link leads to goes in its place.
+    such as images. Hidden files and folders stay out, but for that of images (FR-84), as
+    does what has a name that is not text, and the zip itself when it is written there. What a link leads to goes in its place.
   - It has the theme, the language, which may be "System", the keys of Helix, full width and which
     notes are locked. The place of the notes folder, the tabs and the window's size stay out, since
     they are of each machine. Locked notes go as they are: the lock is no encryption (FR-70).
@@ -569,76 +637,14 @@ and every shortcut of section 10 work the same in both.
 - Split view (not in the MVP): each tab is one file
 - Themes other than the two Sereno ones
 - Windows and macOS
-- Collaboration, accounts of our own, and sync with anything but Google Drive (section 15)
-- Formulas as formatted content (FR-12 keeps them intact), and images until section 14 is built
+- Collaboration, accounts of our own, and sync with anything but Google Drive (section 14)
+- Formulas as formatted content (FR-12 keeps them intact)
 
-## 14. Planned: images
-
-**Nothing in this section is built yet.** It is what was agreed, and it comes before the sync of
-section 15. Each requirement moves to the section it belongs to in the change that makes it true.
-
-- **FR-83** **Images show in the note.** `![text](address)` shows the image: PNG, JPEG, GIF, WebP and SVG.
-  - It has its own size, up to the width of the text, and follows the zoom.
-  - With the caret in it, its Markdown shows too, dimmed, as any other mark (FR-04).
-  - One that is not found, or cannot be read, shows as a box with its text and its address.
-  - The preview of "Open a note" (FR-25) shows images too. Those of a private note that is hidden are
-    hidden with it (FR-70). In a table's cell an image stays as text.
-- **FR-84** **The folder of images.** Images that come into Notebook are copied to `.images`, in the notes
-  folder. It is hidden, so the manager does not show it.
-  - Each is named after when it was put there, in UTC, and what is in it: `20261228T143205Z-3fa94c1b.png`
-    came in on December 28, 2026, at 14:32:05. By name, they are in the order they came in, and two
-    computers never give one name to two images.
-  - An image that is already there is not copied again: the one there is used, with its first date.
-  - Nothing is deleted from it by itself, not even when no note has the image any more: another note,
-    or undo, may still need it. FR-88 is how the user cleans it.
-  - An export takes it, though it leaves other hidden folders out (FR-75), and an import brings it in
-    (FR-76).
-- **FR-85** **`notebook://`.** In Notebook, the address of an image of that folder is `notebook://` and its
-  name, such as `notebook://20261228T143205Z-3fa94c1b.png`, in any note. It is how the address is shown
-  and typed, and is never what the file has: the file gets the path from the note to the image, such
-  as `../.images/20261228T143205Z-3fa94c1b.png`, so that other programs show the image
-  too (FR-20). The user never sees one become the other.
-  - The path is always relative to the note, never absolute, so that it works on another computer,
-    wherever its notes folder is.
-  - Reading a note turns the path into `notebook://`, and saving turns it back. Only the address of an
-    image is changed, never what is in a block of code or in the text.
-  - A note opened and saved with no edits is still the same, byte for byte (FR-12).
-  - Moving a note, or a folder, in Notebook writes the paths again in the files that need it. A note
-    with unsaved changes keeps them unsaved.
-  - After another program moves a note, its images are still found by their name in `.images`, and the
-    paths are put right the next time the note is saved.
-- **FR-86** **Putting an image in a note.** Each way copies the image to `.images` and writes it where the
-  caret is, or where it was dropped, as one change to undo:
-  - pasting an image, such as a screenshot. When what was copied has text too, the text is pasted;
-  - pasting image files copied in the system's file manager;
-  - dropping image files on the note;
-  - "Image" in the menu of blocks (FR-13), which opens the system's file dialog.
-
-  It works in a note not saved yet. When the image cannot be copied, the bar over the note says why
-  and the note does not change.
-- **FR-87** **Bringing an image in.** An image from anywhere else, such as another folder, shows where
-  it is. With the pointer over it, or the caret in it, a floating button, "Bring to Notebook", copies
-  it to `.images` and changes its address to `notebook://`. The change can be undone, and the first
-  image stays where it was.
-  - An image of the internet is not loaded, since that would tell its site that the note was opened. A
-    box shows its address, and the button downloads it. It is the only thing Notebook asks the network
-    for, and only at that click: NFR-06 changes with it.
-
-- **FR-88** **Cleaning unused images.** "Clean up unused images…" in the settings finds the images of
-  `.images` that no note has, such as those of notes deleted since.
-  - It says how many there are and how much space they take, and asks before doing anything. With
-    none, it says so.
-  - They go to the system's trash, as notes do (FR-24), so a note brought back from it can have its
-    images back too.
-  - An image is in use when its name is anywhere in a note of the notes folder, or in a tab, unsaved
-    changes included. When a note cannot be read, nothing is cleaned, and a dialog says which.
-  - Only images named as FR-84 says are cleaned: any other file in `.images` stays.
-
-## 15. Planned: sync with Google Drive
+## 14. Planned: sync with Google Drive
 
 **Nothing in this section is built yet.** It is what was agreed. Each requirement moves to the
-section it belongs to in the change that makes it true, and NFR-06, by which nothing leaves the
-machine, changes again with the first of them.
+section it belongs to in the change that makes it true, and NFR-06, by which nothing of the user
+leaves the machine, changes with the first of them.
 
 It is made for one person who uses Notebook on more than one computer, one at a time. It costs
 nothing to them or to the project, and has no server of ours: the notes go from the computer to the
@@ -680,7 +686,7 @@ person's own Drive.
   system's keyring, and never in the repository, a log or an export. The sign-in uses PKCE. The
   libraries for HTTPS and for the keyring need no system package beyond those Notebook already asks for.
 
-## 16. Open items
+## 15. Open items
 
 - Before FR-77: where the client ID and the client secret of the project's Google app stay. Notebook is
   built on each user's computer (NFR-04), so it needs them in the source. Google does not treat the

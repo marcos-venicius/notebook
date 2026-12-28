@@ -35,6 +35,10 @@ tao = "0.37.0"
 zip = { version = "9.10.1", default-features = false, features = [
   "deflate-flate2-zlib-rs",
 ] }
+# Downloads an image of the internet, only when the user asks for it (FR-87),
+# with the HTTPS that the webview already has. Nothing new is compiled: wry
+# already builds it.
+webkit2gtk = "2.0.2"
 # The webview inside the window, which draws the page (NFR-01).
 wry = "0.56.1"
 

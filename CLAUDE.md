@@ -287,6 +287,13 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   over the character after it, and a transaction filter keeps it off what is hidden.
   SELECT is NORMAL with a flag, whose motions go through `extendTo`. An accent
   comes from WebKitGTK as a composition, with a preview first: only its end counts as a key.
+- **How images work**: the page has `notebook://<name>`, and the file the path. `domain/images.rs` turns
+  one into the other, in `OpenNote` as it reads and saves, and in `application/manager.rs` as a note moves.
+  The page asks for an image at `/image`, with the note's folder and the address, and Rust says which
+  file it is (`protocol.rs`). An image comes in through an `Errand`, which says where it goes and comes
+  back with `Reply::Brought`; reading the clipboard, the dialog and the download are in `window.rs`,
+  the last with the webview's own HTTPS. WebKitGTK does not tell the page the path of a file that was
+  copied: it gives an empty `text/uri-list`.
 - **How the help is built**: `page/lib/help.js` says what each subject has and searches it; its
   texts are in the translation files, and a test fails for one missing or left over.
 - **Nothing on the page is scrolled by WebKitGTK.** What the user can scroll gets a layer of its own,

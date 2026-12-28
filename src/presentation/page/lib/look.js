@@ -4,6 +4,7 @@
 
 import { highlightTree } from "../vendor/codemirror.js";
 import { blockAt } from "./code.js";
+import { imageIn, noteFolder } from "./images.js";
 import { HIGHLIGHTER, nameIn } from "./languages.js";
 import { depthOf, partsOf } from "./lists.js";
 import { isNormal } from "./mode.js";
@@ -12,14 +13,11 @@ import { codeOf, treeOf, underlinesIn } from "./note.js";
 /** Items deeper than this are drawn at this depth. */
 export const DEEPEST = 8;
 
-/** Shown as the plain text they are (FR-12). */
-const PLAIN = new Set(["Table", "Image"]);
-
 const STYLES = { StrongEmphasis: "strong", Emphasis: "emphasis" };
 
 /**
- * @typedef {{ kind: "hide" | "style" | "line" | "bullet" | "check" | "rule" | "language",
- *   from: number, to: number, name?: string, on?: boolean }} Look
+ * @typedef {{ kind: "hide" | "style" | "line" | "bullet" | "check" | "rule" | "language" | "image",
+ *   from: number, to: number, name?: string, on?: boolean, address?: string }} Look
  */
 
 class Looker {
@@ -91,7 +89,11 @@ class Looker {
   /** Looks at one node; false leaves out what is inside it. */
   enter(ref) {
     const { name, from, to, node } = ref;
-    if (PLAIN.has(name)) {
+    if (name === "Image") {
+      this.image(node);
+      return false;
+    }
+    if (name === "Table") {
       return false;
     }
     const heading = name.match(/(ATX|Setext)Heading(\d)/);
@@ -159,6 +161,25 @@ class Looker {
       const text = this.state.sliceDoc(first.to, closing.from);
       this.mark(first.to + Math.max(1, text.trimEnd().length), closing.to, near);
     }
+  }
+
+  /**
+   * An image (FR-83), in place of its Markdown or, with the caret there, after
+   * it. Where images do not show, as in a table's cell, it is plain text.
+   */
+  image(node) {
+    const found = imageIn(this.state, node);
+    if (!found || this.state.field(noteFolder, false) === undefined) {
+      return;
+    }
+    // The library does not take more than a line out of sight.
+    const isLong = this.state.doc.lineAt(node.from).to < node.to;
+    const near = isLong || this.isNear(node.from, node.to);
+    if (near) {
+      this.style(node.from, node.to, "mark");
+    }
+    const { text: name, address } = found;
+    this.add("image", near ? node.to : node.from, node.to, { name, address });
   }
 
   link(node) {

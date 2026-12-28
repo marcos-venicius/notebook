@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use gio::glib::{Checksum, ChecksumType, DateTime};
 use gio::prelude::FileExt;
 
 use super::atomic_file::write_atomically;
@@ -14,7 +15,12 @@ pub struct NoteFiles;
 
 impl NoteStore for NoteFiles {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        fs::read(path)
+        // Anything else, such as a device, might never end.
+        if fs::metadata(path)?.is_file() {
+            fs::read(path)
+        } else {
+            Err(io::ErrorKind::InvalidInput.into())
+        }
     }
 
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -50,6 +56,16 @@ impl NoteStore for NoteFiles {
         Ok(listed)
     }
 
+    fn mark(&self, bytes: &[u8]) -> (String, String) {
+        let time = DateTime::now_utc().and_then(|now| now.format("%Y%m%dT%H%M%SZ"));
+        let code = Checksum::new(ChecksumType::Sha256).and_then(|mut sum| {
+            sum.update(bytes);
+            sum.string()
+        });
+        let code = code.unwrap_or_default().chars().take(8).collect();
+        (time.map(String::from).unwrap_or_default(), code)
+    }
+
     fn create_folder(&self, path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }
@@ -81,6 +97,29 @@ mod tests {
         }
         assert!(!NoteFiles.exists(&folder.0.join("nothing")));
         Ok(())
+    }
+
+    #[test]
+    fn only_a_file_is_read() -> io::Result<()> {
+        let folder = TempPath::new();
+        fs::create_dir(&folder.0)?;
+        fs::write(folder.0.join("a"), b"b")?;
+        assert_eq!(NoteFiles.read(&folder.0.join("a"))?, b"b");
+        let refused = NoteFiles.read(Path::new("/dev/null")).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+        Ok(())
+    }
+
+    #[test]
+    fn an_image_is_marked_with_the_time_and_what_it_has() {
+        let (time, code) = NoteFiles.mark(b"abc");
+        // The start of the SHA-256 of "abc", as its standard has it.
+        assert_eq!(code, "ba7816bf");
+        assert_ne!(NoteFiles.mark(b"abd").1, code);
+        let name = crate::domain::images::image_name(&time, &code, "image/png");
+        assert_eq!(crate::domain::images::code_of(&name), Some(code.as_str()));
+        let year = &time[..4];
+        assert!(("2026".."2200").contains(&year), "{time}");
     }
 
     #[test]

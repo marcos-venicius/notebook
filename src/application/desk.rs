@@ -190,7 +190,7 @@ impl<S: NoteStore> Desk<S> {
             self.tabs.select(id);
             return Ok(Opened::Already);
         }
-        let note = OpenNote::open(&self.store, path)?;
+        let note = OpenNote::open(&self.store, path, &self.folder)?;
         let shown = self.tabs.active();
         let id = shown.id();
         let blank = shown.content.path().is_none() && !shown.content.modified;
@@ -221,7 +221,7 @@ impl<S: NoteStore> Desk<S> {
         let free = first_free(&self.untitled, |name| self.is_taken(&in_folder(name)));
         let path = in_folder(&free);
         match self.tabs.get_mut(id) {
-            Some(note) => note.save(&self.store, text, || path),
+            Some(note) => note.save(&self.store, text, &self.folder, || path),
             None => Ok(()),
         }
     }

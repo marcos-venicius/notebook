@@ -61,6 +61,11 @@ pub trait NoteStore {
     /// When it cannot be read.
     fn list(&self, path: &Path) -> io::Result<Vec<Listed>>;
 
+    /// What tells the image `bytes`, come in now, from any other (FR-84): the
+    /// time in UTC, as `20261228T143205Z`, and a code of what is in it, of
+    /// eight hexadecimal digits, the same on every computer.
+    fn mark(&self, bytes: &[u8]) -> (String, String);
+
     /// Makes a folder at `path`, and those it is in.
     ///
     /// # Errors

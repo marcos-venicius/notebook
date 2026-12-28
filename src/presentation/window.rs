@@ -1,24 +1,31 @@
 //! The window and its webview. GUI glue: it needs a display, so it is left
 //! out of mutation testing and checked by running Notebook.
 
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+use std::{env, fs, process};
 
+use gio::prelude::FileExt;
 use gtk::prelude::{FileChooserExt, GtkWindowExt, NativeDialogExt};
-use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType};
+use gtk::{Clipboard, FileChooserAction, FileChooserNative, FileFilter, ResponseType};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::unix::WindowExtUnix;
 use tao::window::{Window, WindowBuilder};
+use webkit2gtk::{DownloadExt, WebViewExt};
 use wry::http::Response as HttpResponse;
-use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix};
+use wry::{DragDropEvent, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 use super::i18n::Strings;
-use super::ipc::{self, Message};
-use super::protocol::{self, SCHEME};
+use super::ipc::{self, Errand, Message, Reply};
+use super::protocol::{self, Places, SCHEME};
 use super::session::{Effect, Session, Watched};
 use crate::application::ports::{Archive, NoteStore, Store};
 use crate::application::settings::{Language, Settings};
@@ -45,6 +52,9 @@ pub type MakeWatch = fn(Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watc
 /// asked for again (FR-58), with the token that lets it come to the front.
 pub type OnAsked = Box<dyn FnOnce(Box<dyn Fn(String) + Send>) + Send>;
 
+/// Reads the file of an image that a note has.
+pub type ReadImage = fn(&Path) -> io::Result<Vec<u8>>;
+
 enum UserEvent {
     Page(Message),
     Reveal,
@@ -52,7 +62,22 @@ enum UserEvent {
     Asked(String),
     ExportTo(PathBuf),
     ImportFrom(PathBuf),
+    /// Files were dropped, at this place of the page.
+    Dropped(Vec<PathBuf>, (i32, i32)),
+    /// Image files to bring in.
+    Files(Errand, Vec<PathBuf>),
+    /// Images to bring in, or why they did not come.
+    Images(Errand, Result<Vec<Vec<u8>>, String>),
 }
+
+/// What an image may be copied as, the best first.
+const COPIED: [&str; 5] = [
+    "image/png",
+    "image/svg+xml",
+    "image/webp",
+    "image/gif",
+    "image/jpeg",
+];
 
 /// Opens the window and runs until it is closed.
 ///
@@ -67,6 +92,7 @@ pub fn run<
 >(
     mut session: Session<S, C, M, A>,
     make_watch: MakeWatch,
+    read_image: ReadImage,
     on_asked: OnAsked,
 ) -> Result<(), String> {
     let language = session.language();
@@ -87,7 +113,9 @@ pub fn run<
         window.set_maximized(fit.maximized);
     }
     let shell = protocol::shell(language, session.theme(), &protocol::nonce());
-    let webview = build_webview(&window, shell, event_loop.create_proxy())
+    let places = Arc::new(Mutex::new(session.places()));
+    let images = (Arc::clone(&places), read_image);
+    let webview = build_webview(&window, shell, images, event_loop.create_proxy())
         .map_err(|error| error.to_string())?;
     let late = event_loop.create_proxy();
     thread::spawn(move || {
@@ -117,13 +145,11 @@ pub fn run<
                 session.receive(message)
             }
             Event::UserEvent(UserEvent::Reveal) => vec![Effect::Reveal],
-            Event::UserEvent(UserEvent::Changed(files)) => session.look(&files),
-            Event::UserEvent(UserEvent::ExportTo(file)) => session.export_to(&file),
-            Event::UserEvent(UserEvent::ImportFrom(file)) => session.import_from(file),
             Event::UserEvent(UserEvent::Asked(token)) => {
                 bring_forward(&window, &token);
                 return;
             }
+            Event::UserEvent(event) => hear(&mut session, event),
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => session.close(),
                 // For what the watcher cannot see, such as the file a link
@@ -133,6 +159,7 @@ pub fn run<
             },
             _ => return,
         };
+        *places.lock().unwrap_or_else(PoisonError::into_inner) = session.places();
         let language = session.language();
         let mut carry_out = |effect: Effect| match effect {
             Effect::Tell(reply) => {
@@ -151,6 +178,13 @@ pub fn run<
             Effect::PickImport => {
                 dialog = Some(pick(&window, language, false, picks.clone()));
             }
+            Effect::ReadClipboard(errand) => read_clipboard(errand, picks.clone()),
+            Effect::PickImages(errand) => {
+                dialog = Some(pick_images(&window, language, errand, picks.clone()));
+            }
+            Effect::Download(address, errand) => {
+                download(&webview, &address, errand, &picks);
+            }
             Effect::Exit => *control_flow = ControlFlow::Exit,
         };
         effects.into_iter().for_each(&mut carry_out);
@@ -164,6 +198,22 @@ pub fn run<
             session.look_at_all().into_iter().for_each(&mut carry_out);
         }
     })
+}
+
+/// What there is to do about an event from outside the page.
+fn hear<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive>(
+    session: &mut Session<S, C, M, A>,
+    event: UserEvent,
+) -> Vec<Effect> {
+    match event {
+        UserEvent::Changed(files) => session.look(&files),
+        UserEvent::ExportTo(file) => session.export_to(&file),
+        UserEvent::ImportFrom(file) => session.import_from(file),
+        UserEvent::Dropped(files, (x, y)) => vec![Effect::Tell(Reply::Dropped { files, x, y })],
+        UserEvent::Files(errand, files) => session.bring_files(errand, &files),
+        UserEvent::Images(errand, images) => session.bring(errand, images),
+        UserEvent::Page(_) | UserEvent::Reveal | UserEvent::Asked(_) => Vec::new(),
+    }
 }
 
 /// The window's size, as it takes it back.
@@ -233,6 +283,116 @@ fn pick(
     dialog
 }
 
+/// Shows the system's dialog to pick image files, and sends what is picked.
+fn pick_images(
+    window: &Window,
+    language: Language,
+    errand: Errand,
+    picks: EventLoopProxy<UserEvent>,
+) -> FileChooserNative {
+    let strings = Strings::new(language);
+    let dialog = FileChooserNative::new(
+        Some(strings.text("image.title")),
+        Some(window.gtk_window()),
+        FileChooserAction::Open,
+        Some(strings.text("image.accept")),
+        Some(strings.text("close.cancel")),
+    );
+    dialog.set_modal(true);
+    dialog.set_select_multiple(true);
+    let filter = FileFilter::new();
+    filter.set_name(Some(strings.text("image.filter")));
+    for kind in COPIED {
+        filter.add_mime_type(kind);
+    }
+    dialog.add_filter(filter);
+    dialog.connect_response(move |dialog, response| {
+        if response == ResponseType::Accept {
+            let files = UserEvent::Files(errand.clone(), dialog.filenames());
+            picks.send_event(files).ok();
+        }
+    });
+    dialog.show();
+    dialog
+}
+
+/// Sends the files that were copied or, with none, the image that was.
+fn read_clipboard(errand: Errand, proxy: EventLoopProxy<UserEvent>) {
+    let clipboard = Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    clipboard.request_uris(move |clipboard, uris| {
+        let files = uris.iter().map(|uri| gio::File::for_uri(uri).path());
+        let files: Vec<PathBuf> = files.flatten().collect();
+        if files.is_empty() {
+            read_copied(clipboard, &COPIED, errand, proxy);
+        } else {
+            proxy.send_event(UserEvent::Files(errand, files)).ok();
+        }
+    });
+}
+
+/// Sends the image that was copied, as the first of `kinds` it can be had as.
+fn read_copied(
+    clipboard: &Clipboard,
+    kinds: &'static [&'static str],
+    errand: Errand,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let Some((kind, others)) = kinds.split_first() else {
+        return;
+    };
+    let kind = gtk::gdk::Atom::intern(kind);
+    clipboard.request_contents(&kind, move |clipboard, data| {
+        let bytes = data.data();
+        if bytes.is_empty() {
+            read_copied(clipboard, others, errand, proxy);
+        } else {
+            let images = UserEvent::Images(errand, Ok(vec![bytes]));
+            proxy.send_event(images).ok();
+        }
+    });
+}
+
+/// Gets the image at `address`, and sends it. It is written to a file of the
+/// system's temporary folder, which is where the webview puts what it gets.
+fn download(webview: &WebView, address: &str, errand: Errand, proxy: &EventLoopProxy<UserEvent>) {
+    let Some(download) = webview.webview().download_uri(address) else {
+        return;
+    };
+    let problem = Rc::new(RefCell::new(None));
+    let failed = Rc::clone(&problem);
+    download.connect_failed(move |_, error| {
+        *failed.borrow_mut() = Some(error.message().to_owned());
+    });
+    let proxy = proxy.clone();
+    // It ends with this after failing too.
+    download.connect_finished(move |download| {
+        let file = download.destination().map(|file| {
+            let path = file.strip_prefix("file://").unwrap_or(&file);
+            PathBuf::from(path)
+        });
+        let read = file.as_ref().map_or(Ok(Vec::new()), fs::read);
+        if let Some(file) = file {
+            fs::remove_file(file).ok();
+        }
+        let image = match problem.take() {
+            Some(reason) => Err(reason),
+            None => read
+                .map(|bytes| vec![bytes])
+                .map_err(|error| error.to_string()),
+        };
+        proxy
+            .send_event(UserEvent::Images(errand.clone(), image))
+            .ok();
+    });
+}
+
+/// A new file in the system's temporary folder.
+fn temporary() -> PathBuf {
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let now = now.unwrap_or_default().as_nanos();
+    env::temp_dir().join(format!("notebook-{}-{now}", process::id()))
+}
+
 /// Hands `address` to the desktop, which opens it in the browser. On a thread
 /// of its own, since it waits for the helper to end.
 fn open_outside(address: String) {
@@ -242,12 +402,20 @@ fn open_outside(address: String) {
 fn build_webview(
     window: &Window,
     shell: String,
+    (places, read_image): (Arc<Mutex<Places>>, ReadImage),
     proxy: EventLoopProxy<UserEvent>,
 ) -> wry::Result<WebView> {
     let origin = protocol::url("/");
+    let drops = proxy.clone();
     let builder = WebViewBuilder::new()
         .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
-            let response = protocol::serve(request.uri().path(), &shell);
+            let uri = request.uri();
+            let response = if uri.path() == "/image" {
+                let places = places.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                protocol::image(uri.query().unwrap_or_default(), &places, read_image)
+            } else {
+                protocol::serve(uri.path(), &shell)
+            };
             HttpResponse::builder()
                 .status(response.status)
                 .header("Content-Type", response.mime)
@@ -260,9 +428,20 @@ fn build_webview(
                 proxy.send_event(UserEvent::Page(message)).ok();
             }
         })
-        // The page never leaves itself.
+        .with_drag_drop_handler(move |event| {
+            if let DragDropEvent::Drop { paths, position } = event {
+                drops.send_event(UserEvent::Dropped(paths, position)).ok();
+                return true;
+            }
+            false
+        })
+        .with_download_started_handler(|_, file| {
+            *file = temporary();
+            true
+        })
         // `p` in NORMAL pastes, which the page may not do by itself.
         .with_clipboard(true)
+        // The page never leaves itself.
         .with_navigation_handler(move |url| url.starts_with(&origin))
         .with_url(protocol::url("/"));
     // Through GTK's own container: wry's generic builder only accepts an X11

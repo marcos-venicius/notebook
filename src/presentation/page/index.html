@@ -7,7 +7,7 @@
          use: Rust replaces it with a new one every time Notebook opens. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src notebook:; style-src notebook: 'nonce-NONCE'; font-src notebook:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src notebook:; style-src notebook: 'nonce-NONCE'; font-src notebook:; img-src notebook: https: http:; connect-src 'none'; form-action 'none'; base-uri 'none'"
     />
     <meta name="style-nonce" content="NONCE" />
     <title>Notebook</title>
@@ -155,6 +155,13 @@
         <p id="opener-unread" data-i18n="opener.unread" hidden></p>
       </div>
     </div>
+    <div id="viewer" class="modal" role="dialog" aria-modal="true" data-i18n-label="viewer.label" hidden>
+      <!-- biome-ignore lint/a11y/useAltText: dom/viewer.js gives it the text the note has -->
+      <img id="viewer-image" draggable="false" />
+      <button class="icon" type="button" data-close data-i18n-label="viewer.close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </div>
     <div id="ask" class="modal" hidden>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text">
         <!-- biome-ignore lint/a11y/useHeadingContent: dom/ask.js fills it -->
@@ -228,6 +235,12 @@
           <div class="buttons">
             <button id="settings-export" class="secondary" type="button" data-i18n="settings.export"></button>
             <button id="settings-import" class="secondary" type="button" data-i18n="settings.import"></button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend data-i18n="settings.images"></legend>
+          <div class="buttons">
+            <button id="settings-clean" class="secondary" type="button" data-i18n="settings.clean"></button>
           </div>
         </fieldset>
         <p id="settings-version"><span data-i18n="app.name"></span> <span>VERSION</span></p>

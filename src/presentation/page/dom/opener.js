@@ -2,6 +2,7 @@
 // found, and in what order, is in ../lib/search.js.
 
 import { ranked } from "../lib/search.js";
+import { parentOf } from "../lib/tree.js";
 import { LOCK } from "./icons.js";
 import { writeName } from "./marked.js";
 import { Modal } from "./modal.js";
@@ -16,8 +17,9 @@ export class Opener extends Modal {
    * @param {(key: string, values?: object) => string} t
    * @param {(a: string, b: string) => number} compare
    * @param {{ open: (path: string) => void, preview: (path: string) => void,
-   *   show: (text: string | null) => void }} actions `preview` asks for the
-   *   text of a note, which {@link previewed} is then told; `show` draws it
+   *   show: (text: string, folder: string) => void }} actions `preview` asks for the
+   *   text of a note, which {@link previewed} is then told; `show` draws it,
+   *   as a note in `folder`
    */
   constructor(t, compare, actions) {
     super("opener");
@@ -112,11 +114,11 @@ export class Opener extends Modal {
     $("opener-private").hidden = !isPrivate;
     if (isPrivate) {
       $("opener-unread").hidden = true;
-      this.actions.show("");
+      this.actions.show("", "");
     } else if (this.found[at]) {
       this.actions.preview(this.found[at].path);
     } else {
-      this.actions.show("");
+      this.actions.show("", "");
     }
   }
 
@@ -124,7 +126,7 @@ export class Opener extends Modal {
   previewed(path, text) {
     const note = this.found[this.at];
     if (this.open && note?.path === path && !note.locked) {
-      this.actions.show(text ?? "");
+      this.actions.show(text ?? "", parentOf(path));
       $("opener-unread").hidden = text !== null;
     }
   }

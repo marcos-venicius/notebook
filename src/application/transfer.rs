@@ -8,8 +8,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::desk::Desk;
+use super::manager::Entry;
 use super::ports::{Archive, ArchiveError, NoteStore, Packed};
 use super::settings::{Language, Theme};
+use crate::domain::images;
 use crate::domain::names::{first_free, shows};
 
 /// What an export has besides the notes folder.
@@ -65,7 +67,10 @@ pub fn inspect(archive: &impl Archive, from: &Path) -> Result<Profile, ArchiveEr
     let profile = archive.profile(from)?;
     let mut fit = true;
     archive.unpack(from, &mut |Packed { path, .. }| {
-        fit &= path.split('/').all(|name| !name.is_empty() && shows(name));
+        let mut names = path.split('/').peekable();
+        // The only hidden folder an export has (FR-84).
+        names.next_if_eq(&images::FOLDER);
+        fit &= names.all(|name| !name.is_empty() && shows(name));
         Ok(())
     })?;
     if fit {
@@ -92,6 +97,14 @@ impl<S: NoteStore> Desk<S> {
         self.store.list(&self.folder)?;
         let mut entries = Vec::new();
         self.walk("", |_| true, &mut Vec::new(), &mut entries);
+        if self.store.is_folder(&self.folder.join(images::FOLDER)) {
+            entries.push(Entry {
+                path: images::FOLDER.to_owned(),
+                folder: true,
+                others: false,
+            });
+            self.walk(images::FOLDER, |_| true, &mut Vec::new(), &mut entries);
+        }
         let real = self.store.real(to);
         entries.retain(|entry| self.store.real(&self.folder.join(&entry.path)) != real);
         profile.locked = entries
@@ -302,6 +315,15 @@ mod tests {
     }
 
     #[test]
+    fn the_images_go_with_the_notes() {
+        let store = Memory::default();
+        let files = [("a.md", "1"), (".images/b.png", "2"), (".images/.c", "3")];
+        let desk = desk(&store, &files);
+        let items = exported(&desk, ZIP).1;
+        assert_eq!(items, ["a.md=1", ".images/", ".images/b.png=2"]);
+    }
+
+    #[test]
     fn an_export_does_not_have_itself() {
         let store = Memory::default();
         let desk = desk(&store, &[("a.md", "1"), ("a.zip", "old"), ("b.zip", "2")]);
@@ -337,7 +359,7 @@ mod tests {
             parcel.profile.helix = true;
             inspect(&&Parcels::with(ZIP, parcel), Path::new(ZIP))
         };
-        for path in ["b.md", "b/c d.png", "b/"] {
+        for path in ["b.md", "b/c d.png", "b/", ".images/", ".images/a.png"] {
             assert!(inspected(path).unwrap().helix, "{path}");
         }
         for path in [
@@ -346,6 +368,9 @@ mod tests {
             "/etc/b",
             "b//c",
             ".git/hooks/",
+            ".images/.a.png",
+            "b/.images/a.png",
+            ".images2/a.png",
             "./b",
         ] {
             let refused = inspected(path);

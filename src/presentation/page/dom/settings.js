@@ -9,8 +9,9 @@ export class SettingsScreen extends Modal {
   /**
    * @param {(key: string, values?: object) => string} t
    * @param {(message: object) => void} send message to Rust
+   * @param {() => void} clean looks for the images that no note has
    */
-  constructor(t, send) {
+  constructor(t, send, clean) {
     super("settings");
     this.t = t;
     this.folder = "";
@@ -27,6 +28,10 @@ export class SettingsScreen extends Modal {
       send({ type: "use_folder", folder: $("settings-folder").value });
     });
     $("settings-folder").addEventListener("input", () => this.say(""));
+    $("settings-clean").addEventListener("click", () => {
+      this.hide();
+      clean();
+    });
     for (const type of ["export", "import"]) {
       $(`settings-${type}`).addEventListener("click", () => {
         // What is asked and said next shows over the notes.

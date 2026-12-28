@@ -38,6 +38,14 @@ Blocks and tables:
   Add a column or a row: [+ button]
   Align, insert or delete: [right click] [Shift+F10]
   First row of a table:
+Images:
+  Paste an image: [Ctrl+V]
+  Drop image files on the note: [drag]
+  Choose image files: [/imagem] [/image]
+  Show an image by its address: [![ ]( )]
+  See an image over the whole window: [click]
+  Bring to Notebook: [pointer over it]
+  Clean up unused images:
 Notes and folders:
   Open or close the note manager: [Ctrl+Shift+E]
   Go to the manager, or back to the note: [Alt+E]
@@ -137,8 +145,8 @@ test("every shortcut is in the help", () => {
 
 test("each way has its look", () => {
   const { subjects } = english();
-  assert.equal(subjects.length, 9);
-  const [writing, blocks, , , saving] = subjects;
+  assert.equal(subjects.length, 10);
+  const [writing, blocks, , , , saving] = subjects;
   assert.deepEqual([writing.id, writing.name], ["writing", "Writing"]);
   assert.match(writing.intro, /always shown formatted/);
   assert.deepEqual(

@@ -15,6 +15,7 @@ const NAMES = {
   divider: ["Divider", "Divisor"],
   code: ["Code block", "Bloco de código"],
   link: ["Link", "Link"],
+  image: ["Image", "Imagem"],
 };
 
 const type = (state, text, userEvent = "input.type") => {
@@ -33,7 +34,7 @@ const all = BLOCKS.map(({ name }) => name);
 test("each block says what to type for the same", () => {
   assert.deepEqual(
     BLOCKS.map(({ keys }) => keys),
-    ["#", "-", "1.", "[ ]", "/table", ">", "---", "```", "[ ]( )"],
+    ["#", "-", "1.", "[ ]", "/table", ">", "---", "```", "[ ]( )", "![ ]( )"],
   );
 });
 
@@ -59,6 +60,7 @@ test("what is typed next narrows it, in both languages", () => {
     "/lista n": ["numbered"],
     "/tarefas": ["tasks"],
     "/codigo": ["code"],
+    "/imagem": ["image"],
     "/abela": [],
     "/zzz": [],
   };
@@ -109,6 +111,7 @@ test("puts each block in place of what was typed", () => {
     tasks: ["/|", "- [ ] |"],
     quote: ["/|", "> |"],
     link: ["/|", "[|]()"],
+    image: ["a\n/im|\nb", "a\n|/im|\nb"],
     divider: ["/|", "---\n|"],
     code: ["um\n/|\ndois", "um\n```\n|\n```\ndois"],
   };

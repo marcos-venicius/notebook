@@ -56,6 +56,18 @@ export const SUBJECTS = [
     ],
   },
   {
+    id: "images",
+    entries: [
+      { id: "paste", detail: true, ways: [{ key: "Ctrl+V" }] },
+      { id: "drop", detail: false, ways: [{ words: "drag" }] },
+      { id: "menu", detail: false, ways: [{ type: "/imagem" }, { type: "/image" }] },
+      { id: "address", detail: true, ways: [{ type: "![ ]( )" }] },
+      { id: "view", detail: true, ways: [{ words: "click" }] },
+      { id: "bring", detail: true, ways: [{ words: "hover" }] },
+      { id: "clean", detail: true, ways: [] },
+    ],
+  },
+  {
     id: "notes",
     entries: [
       { id: "manager", detail: false, ways: [{ action: "manager" }] },

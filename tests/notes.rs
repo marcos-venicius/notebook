@@ -55,11 +55,14 @@ const AWKWARD: &[(&str, &str)] = &[
 fn assert_round_trip(folder: &Path, name: &str, bytes: &[u8]) {
     let path = folder.join("note.md");
     fs::write(&path, bytes).unwrap();
-    let mut note = OpenNote::open(&NoteFiles, &path).unwrap();
+    let mut note = OpenNote::open(&NoteFiles, &path, folder).unwrap();
     let text = note.saved_text().unwrap().to_owned();
-    // Gone, so that what is read next was written by the save.
-    fs::remove_file(&path).unwrap();
-    note.save(&NoteFiles, text, || unreachable!()).unwrap();
+    for text in [format!("{text}x"), text] {
+        // Gone, so that what is read next was written by the save.
+        fs::remove_file(&path).unwrap();
+        note.save(&NoteFiles, text, folder, || unreachable!())
+            .unwrap();
+    }
     assert_eq!(fs::read(&path).unwrap(), bytes, "{name}");
 }
 

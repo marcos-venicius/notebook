@@ -5,14 +5,17 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use super::i18n::Strings;
-use super::ipc::{Conflict, EntryView, Message, Named, Reply, TabRead, TabView};
+use super::ipc::{Conflict, EntryView, Errand, Message, Named, Reply, TabRead, TabView};
+use super::protocol::Places;
 use crate::application::desk::{Closed, Closing, Desk, Opened};
+use crate::application::images::{NotBrought, NotCleaned};
 use crate::application::manager::{Entry, Moved, Refusal};
 use crate::application::notes::{OpenError, OpenNote, SaveError};
 use crate::application::ports::{Archive, ArchiveError, NoteStore, Store};
 use crate::application::settings::{Language, LanguageChoice, Settings, Theme};
 use crate::application::state::{Geometry, KeptTab, State, View};
 use crate::application::transfer::{Keep, Profile, inspect};
+use crate::domain::images::file_of;
 use crate::domain::link::{is_web_address, note_path};
 use crate::domain::names::{NameError, note_name};
 use crate::domain::places::{expanded, linked, relative, shortened, within};
@@ -31,6 +34,12 @@ pub enum Effect {
     PickExport,
     /// Ask for the file to import.
     PickImport,
+    /// Read the images that were copied.
+    ReadClipboard(Errand),
+    /// Ask for image files.
+    PickImages(Errand),
+    /// Get the image at this address of the internet.
+    Download(String, Errand),
     /// Close Notebook.
     Exit,
 }
@@ -142,6 +151,15 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
     /// The window is now like this, which is kept with the rest.
     pub const fn resized(&mut self, window: Geometry) {
         self.state.window = Some(window);
+    }
+
+    /// Where the addresses of images are read from.
+    #[must_use]
+    pub fn places(&self) -> Places {
+        Places {
+            root: self.desk.folder().to_owned(),
+            home: self.home.clone(),
+        }
     }
 
     /// What is to be watched.
@@ -358,7 +376,69 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 }
                 vec![self.whole_tree(), self.tabs()]
             }
+            message => self.act_on_images(message),
+        }
+    }
+
+    fn act_on_images(&mut self, message: Message) -> Vec<Effect> {
+        let errand = |id, at, address| Errand { id, at, address };
+        match message {
+            Message::PasteImages { id } => vec![Effect::ReadClipboard(errand(id, None, None))],
+            Message::PickImages { id } => vec![Effect::PickImages(errand(id, None, None))],
+            Message::DropImages { id, files, at } => {
+                self.bring_files(errand(id, Some(at), None), &files)
+            }
+            Message::BringImage { id, address, at } => {
+                let errand = errand(id, Some(at), Some(address.clone()));
+                if is_web_address(&address) {
+                    return vec![Effect::Download(address, errand)];
+                }
+                let root = self.desk.folder();
+                let note = self.desk.tabs().get(id).and_then(OpenNote::path);
+                let folder = note.and_then(Path::parent).unwrap_or(root);
+                match file_of(root, folder, &address) {
+                    Some(file) => self.bring_files(errand, &[file]),
+                    None => Vec::new(),
+                }
+            }
+            Message::FindUnused { texts } => {
+                let found = self.desk.unused_images(&texts);
+                vec![Effect::Tell(match found {
+                    Ok(unused) => Reply::Unused {
+                        count: unused.names.len(),
+                        size: unused.size,
+                    },
+                    Err(why) => not_cleaned(why),
+                })]
+            }
+            Message::CleanUnused { texts } => {
+                let cleaned = self.desk.clean_images(&texts);
+                vec![Effect::Tell(match cleaned {
+                    Ok(count) => Reply::Cleaned { count },
+                    Err(why) => not_cleaned(why),
+                })]
+            }
             message => self.act_on_tabs(message),
+        }
+    }
+
+    /// Brings in the image `files`, for `errand` (FR-86, FR-87).
+    #[must_use]
+    pub fn bring_files(&self, errand: Errand, files: &[PathBuf]) -> Vec<Effect> {
+        brought(errand, self.desk.bring_files(files))
+    }
+
+    /// Brings in `images`, which came for `errand`, or says why they did not
+    /// come. With none, there is nothing to say.
+    #[must_use]
+    pub fn bring(&self, errand: Errand, images: Result<Vec<Vec<u8>>, String>) -> Vec<Effect> {
+        match images {
+            Ok(images) if images.is_empty() => Vec::new(),
+            Ok(images) => brought(errand, self.desk.bring_images(&images)),
+            Err(reason) => vec![Effect::Tell(Reply::NotBrought {
+                id: errand.id,
+                reason: Some(reason),
+            })],
         }
     }
 
@@ -747,6 +827,26 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         let text = self.text_of(id);
         Some(Reply::OnDisk { id, text })
     }
+}
+
+fn brought(errand: Errand, names: Result<Vec<String>, NotBrought>) -> Vec<Effect> {
+    let id = errand.id;
+    vec![Effect::Tell(match names {
+        Ok(names) => Reply::Brought { errand, names },
+        Err(NotBrought::NotImage) => Reply::NotBrought { id, reason: None },
+        Err(NotBrought::Failed(error)) => Reply::NotBrought {
+            id,
+            reason: Some(error.to_string()),
+        },
+    })]
+}
+
+fn not_cleaned(why: NotCleaned) -> Reply {
+    let (note, reason) = match why {
+        NotCleaned::Unread(path) => (Some(path), None),
+        NotCleaned::Failed(error) => (None, Some(error.to_string())),
+    };
+    Reply::NotCleaned { note, reason }
 }
 
 fn refused(refusal: Refusal) -> Effect {
@@ -2079,5 +2179,133 @@ mod tests {
             reason: None,
         };
         assert_eq!(not_imported(ArchiveError::Newer), Effect::Tell(newer));
+    }
+
+    const GIF: &[u8] = b"GIF89a";
+
+    fn errand(at: Option<usize>, address: Option<&str>) -> Errand {
+        Errand {
+            id: 1,
+            at,
+            address: address.map(str::to_owned),
+        }
+    }
+
+    /// What came of bringing images in: where they go and how many, or why not.
+    fn outcome(effects: Vec<Effect>) -> (Option<Errand>, usize, Option<String>) {
+        match <[Effect; 1]>::try_from(effects) {
+            Ok([Effect::Tell(Reply::Brought { errand, names })]) => {
+                (Some(errand), names.len(), None)
+            }
+            Ok([Effect::Tell(Reply::NotBrought { id: 1, reason })]) => (None, 0, reason),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn images_are_read_from_the_folders_of_the_session() {
+        let store = Memory::default();
+        let places = Places {
+            root: "/notes".into(),
+            home: "/home/ana".into(),
+        };
+        assert_eq!(session(&store).places(), places);
+    }
+
+    #[test]
+    fn images_copied_and_picked_are_asked_for() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        let here = errand(None, None);
+        assert_eq!(
+            session.receive(Message::PasteImages { id: 1 }),
+            [Effect::ReadClipboard(here.clone())]
+        );
+        assert_eq!(
+            session.receive(Message::PickImages { id: 1 }),
+            [Effect::PickImages(here.clone())]
+        );
+        assert_eq!(session.bring(here.clone(), Ok(Vec::new())), []);
+        let came = session.bring(here.clone(), Ok(vec![GIF.to_vec()]));
+        assert_eq!(outcome(came), (Some(here.clone()), 1, None));
+        let text = session.bring(here.clone(), Ok(vec![b"a".to_vec()]));
+        assert_eq!(outcome(text), (None, 0, None));
+        let failed = session.bring(here, Err("no".to_owned()));
+        assert_eq!(outcome(failed), (None, 0, Some("no".to_owned())));
+    }
+
+    #[test]
+    fn an_image_from_elsewhere_is_brought_in() {
+        let store = Memory::with("/notes/b/c.gif", GIF);
+        store.put("/notes/b/a.md", b"");
+        store.put("/notes/d.gif", b"GIF89a d");
+        let mut session = session(&store);
+        let bring = |address: &str| Message::BringImage {
+            id: 1,
+            address: address.to_owned(),
+            at: 2,
+        };
+        let came = session.receive(bring("d.gif"));
+        let there = |address| Some(errand(Some(2), Some(address)));
+        assert_eq!(outcome(came), (there("d.gif"), 1, None), "of a new note");
+        session.receive(open("b/a.md"));
+        let came = session.receive(bring("c.gif"));
+        assert_eq!(outcome(came), (there("c.gif"), 1, None));
+        assert!(outcome(session.receive(bring("d.gif"))).2.is_some());
+        let web = "https://a.b/c.gif";
+        assert_eq!(
+            session.receive(bring(web)),
+            [Effect::Download(web.to_owned(), errand(Some(2), Some(web)))]
+        );
+        assert_eq!(session.receive(bring("data:image/gif,a://b")), []);
+        let dropped = session.receive(Message::DropImages {
+            id: 1,
+            files: vec!["/notes/b/c.gif".into(), "/notes/d.gif".into()],
+            at: 0,
+        });
+        assert_eq!(outcome(dropped), (Some(errand(Some(0), None)), 2, None));
+    }
+
+    #[test]
+    fn unused_images_are_told_of_and_cleaned() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        let place = "/notes/.images/20261228T143205Z-3fa94c1b.gif";
+        store.put(place, GIF);
+        let texts = Vec::new();
+        let tell = |reply| [Effect::Tell(reply)];
+        assert_eq!(
+            session.receive(Message::FindUnused {
+                texts: texts.clone()
+            }),
+            tell(Reply::Unused { count: 1, size: 6 })
+        );
+        store.refuse(true);
+        let refused = session.receive(Message::CleanUnused {
+            texts: texts.clone(),
+        });
+        assert!(matches!(
+            &refused[..],
+            [Effect::Tell(Reply::NotCleaned {
+                note: None,
+                reason: Some(_)
+            })]
+        ));
+        store.put("/notes/a.md", b"");
+        assert_eq!(
+            session.receive(Message::FindUnused {
+                texts: texts.clone()
+            }),
+            tell(Reply::NotCleaned {
+                note: Some("a.md".to_owned()),
+                reason: None
+            })
+        );
+        store.refuse(false);
+        assert_eq!(
+            session.receive(Message::CleanUnused { texts }),
+            tell(Reply::Cleaned { count: 1 })
+        );
+        assert_eq!(store.trashed(), [place]);
     }
 }

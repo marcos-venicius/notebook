@@ -22,6 +22,15 @@ Work is recorded under `## Unreleased` as it lands. A release renames that headi
 - A private note hides by itself after five minutes with nothing done in it.
 - `Alt+L` no longer makes a note private: that is done by the lock button and the menus. A note has to
   be showing to stop being private.
+- Images show in the note, at their own size and following the zoom: PNG, JPEG, GIF, WebP and SVG, of your
+  computer or of the internet.
+- Put an image in a note by pasting it, by pasting or dropping image files, or with "Image" in the `/`
+  menu. It is copied to a folder kept with your notes, which an export takes too, and still shows when
+  the note is moved or opened in another program.
+- Click an image to see it over the whole window: the wheel zooms, and dragging moves it.
+- "Bring to Notebook", over an image from another folder or the internet, copies it to that folder.
+  It is optional: for having the image with your notes, and offline.
+- "Clean up unused images…" in the settings sends the images that no note has to the trash.
 
 ## 1.1.0 — 2026-12-25
 

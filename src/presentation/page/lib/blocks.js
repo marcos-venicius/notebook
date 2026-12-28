@@ -17,6 +17,7 @@ export const BLOCKS = [
   { name: "divider", keys: "---" },
   { name: "code", keys: "```" },
   { name: "link", keys: "[ ]( )" },
+  { name: "image", keys: "![ ]( )" },
 ];
 
 /** What is typed to close the menu, for the library: it changes no text. */
@@ -77,6 +78,10 @@ export function insertBlock(state, name) {
   const isText = (n) => n > 0 && doc.line(n).text.trim() !== "";
   // Under a paragraph, a line of dashes is a heading and a table is text to some.
   const above = isText(line.number - 1) ? "\n" : "";
+  if (name === "image") {
+    // The image comes later, in place of what is selected, as one change (FR-86).
+    return { selection: { anchor: line.from, head: line.to } };
+  }
   const { starts } = BLOCKS.find((block) => block.name === name);
   let insert = starts;
   let caret = starts?.length;

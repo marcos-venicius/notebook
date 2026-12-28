@@ -5,10 +5,15 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
+use std::io;
+use std::path::{Path, PathBuf};
 
 use super::i18n::{self, Strings};
 use super::shortcuts;
 use crate::application::settings::{Language, Theme};
+use crate::domain::images::{file_of, mime_of};
+use crate::domain::link::decoded;
+use crate::domain::places::expanded;
 
 /// The scheme the webview loads the page from.
 pub const SCHEME: &str = "notebook";
@@ -45,6 +50,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/dom/opener.js", JS, include_bytes!("page/dom/opener.js")),
     ("/dom/table.js", JS, include_bytes!("page/dom/table.js")),
     ("/dom/tabs.js", JS, include_bytes!("page/dom/tabs.js")),
+    ("/dom/picture.js", JS, include_bytes!("page/dom/picture.js")),
+    ("/lib/images.js", JS, include_bytes!("page/lib/images.js")),
+    ("/lib/unused.js", JS, include_bytes!("page/lib/unused.js")),
+    ("/dom/viewer.js", JS, include_bytes!("page/dom/viewer.js")),
+    ("/lib/viewer.js", JS, include_bytes!("page/lib/viewer.js")),
     ("/dom/welcome.js", JS, include_bytes!("page/dom/welcome.js")),
     (
         "/fonts/inter-latin-ext.woff2",
@@ -245,6 +255,14 @@ fn script_safe(json: &str) -> String {
     json.replace('<', "\\u003c")
 }
 
+const fn not_found() -> Response {
+    Response {
+        status: 404,
+        mime: "text/plain; charset=utf-8",
+        body: Cow::Borrowed(b"not found"),
+    }
+}
+
 /// The answer to a request for `path`: the page (`shell`) at the root, an
 /// asset, or 404.
 #[must_use]
@@ -256,23 +274,104 @@ pub fn serve(path: &str, shell: &str) -> Response {
             body: Cow::Owned(shell.as_bytes().to_vec()),
         };
     }
-    ASSETS.iter().find(|(asset, _, _)| *asset == path).map_or(
-        Response {
-            status: 404,
-            mime: "text/plain; charset=utf-8",
-            body: Cow::Borrowed(b"not found"),
-        },
-        |(_, mime, bytes)| Response {
+    ASSETS
+        .iter()
+        .find(|(asset, _, _)| *asset == path)
+        .map_or(not_found(), |(_, mime, bytes)| Response {
             status: 200,
             mime,
             body: Cow::Borrowed(bytes),
+        })
+}
+
+/// The folders that the addresses of images are read from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Places {
+    /// The notes folder.
+    pub root: PathBuf,
+    /// The user's home folder, which `~` stands for.
+    pub home: PathBuf,
+}
+
+/// The answer to a request for the image that `query` says: its `address`, as
+/// a note has it, and the `folder` of the note, as the page knows it. Only what
+/// `read` gives that is an image is served (FR-83).
+#[must_use]
+pub fn image(
+    query: &str,
+    places: &Places,
+    read: impl FnOnce(&Path) -> io::Result<Vec<u8>>,
+) -> Response {
+    let value = |name: &str| {
+        let pairs = query.split('&').filter_map(|pair| pair.split_once('='));
+        let (_, value) = pairs.into_iter().find(|(key, _)| *key == name)?;
+        decoded(value)
+    };
+    let bytes = value("folder")
+        .zip(value("address"))
+        .and_then(|(folder, address)| {
+            let folder = expanded(&folder, &places.home).unwrap_or(places.root.join(folder));
+            file_of(&places.root, &folder, &address)
+        })
+        .and_then(|file| read(&file).ok());
+    match bytes.map(|bytes| (mime_of(&bytes), bytes)) {
+        Some((Some(mime), bytes)) => Response {
+            status: 200,
+            mime,
+            body: Cow::Owned(bytes),
         },
-    )
+        _ => not_found(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_is_read_from_the_folder_of_its_note() {
+        let places = Places {
+            root: "/home/ana/Notes".into(),
+            home: "/home/ana".into(),
+        };
+        let png = b"\x89PNG\r\n\x1a\n";
+        let asked = |query: &str, held: &[u8]| {
+            let mut path = None;
+            let response = image(query, &places, |file| {
+                path = Some(file.to_owned());
+                Ok(held.to_vec())
+            });
+            (path, response.status, response.mime)
+        };
+        for (query, path) in [
+            (
+                "folder=&address=notebook%3A%2F%2Fa.png",
+                "/home/ana/Notes/.images/a.png",
+            ),
+            (
+                "folder=b%20c&address=..%2Fa%2520d.png",
+                "/home/ana/Notes/a d.png",
+            ),
+            ("folder=~%2Fx&address=a%26b.png", "/home/ana/x/a&b.png"),
+        ] {
+            assert_eq!(asked(query, png), (Some(path.into()), 200, "image/png"));
+        }
+        let (path, status, _) = asked("folder=&address=a.png", b"text");
+        assert_eq!((path.is_some(), status), (true, 404), "no image");
+        for query in [
+            "",
+            "folder=",
+            "address=a.png",
+            "folder=&address=https%3A%2F%2Fa.b",
+        ] {
+            assert_eq!(asked(query, png).0, None, "{query}");
+            assert_eq!(asked(query, png).1, 404, "{query}");
+        }
+        let gone = image("folder=&address=a.png", &places, |_| {
+            Err(io::ErrorKind::NotFound.into())
+        });
+        assert_eq!(gone, not_found());
+    }
 
     fn strings(page: &str) -> serde_json::Value {
         json(page, "strings")
@@ -300,7 +399,7 @@ mod tests {
         assert_eq!(
             policy,
             "default-src 'none'; script-src notebook:; style-src notebook: 'nonce-NONCE'; \
-             font-src notebook:; \
+             font-src notebook:; img-src notebook: https: http:; \
              connect-src 'none'; form-action 'none'; base-uri 'none'"
         );
     }

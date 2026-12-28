@@ -929,6 +929,36 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   background: var(--backdrop);
 }
 
+/* An image over the whole window (FR-89), dark in both themes. */
+#viewer {
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.86);
+}
+
+#viewer-image {
+  position: absolute;
+  max-width: none;
+  /* What is see-through in it looks as it does in the note. */
+  background: var(--bg);
+  transform: translate(-50%, -50%);
+}
+
+#viewer-image.near {
+  cursor: grab;
+}
+
+#viewer-image.near:active {
+  cursor: grabbing;
+}
+
+#viewer .icon {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+}
+
 .dialog {
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -1736,6 +1766,64 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   height: 1px;
   background: var(--ws);
   vertical-align: middle;
+}
+
+/* Images (FR-83). */
+:is(#note, #preview) .picture {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.picture img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+#note .picture img {
+  cursor: zoom-in;
+}
+
+:is(#note, #preview) .picture.lacking {
+  display: inline-flex;
+  gap: 0.6em;
+  padding: 0.3em 0.8em;
+  border: 1px dashed var(--edge);
+  border-radius: 6px;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+}
+
+#note .bring {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  box-shadow: var(--shadow);
+  font: 500 12px var(--sans);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* What is too low to have the button in it has it below. */
+#note :is(.lacking, .low) .bring {
+  top: 100%;
+  left: 0;
+}
+
+#note .picture:is(:hover, .near) .bring {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lacking .address {
+  color: var(--dim);
 }
 
 /* Code, inline (FR-61) and in blocks (FR-62). Its color is seen through, so

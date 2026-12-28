@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::thread;
 
 use notebook::application::desk::Desk;
-use notebook::application::ports::Store;
+use notebook::application::ports::{NoteStore, Store};
 use notebook::application::settings::{Language, Settings};
 use notebook::application::state::State;
 use notebook::infrastructure::instance::{self, Instance};
@@ -125,7 +125,7 @@ fn main() -> ExitCode {
     let desk = Desk::new(NoteFiles, folder, untitled);
     let memory = TomlStore::<State>::new(kept.join("state.toml"));
     let session = Session::new(desk, settings, memory, ZipFiles, system, home);
-    match window::run(session, watch, on_asked) {
+    match window::run(session, watch, |path| NoteFiles.read(path), on_asked) {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {
             eprintln!(

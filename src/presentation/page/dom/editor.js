@@ -13,14 +13,15 @@ import {
   selectedText,
 } from "../lib/find.js";
 import { linkAt, typed } from "../lib/format.js";
-import { caretOf, lineOfCaret } from "../lib/helix.js";
+import { caretOf, lineOfCaret, pasted } from "../lib/helix.js";
+import { insertImages, markdownOf, noteFolder, replaceAddress, setFolder } from "../lib/images.js";
 import { FORMATS, KEYS } from "../lib/keys.js";
 import { renumber, snap, toggleTask } from "../lib/lists.js";
 import { lookOf } from "../lib/look.js";
 import { noteLanguage } from "../lib/note.js";
 import { replacement } from "../lib/replace.js";
 import { editorKeys } from "../lib/shortcuts.js";
-import { endDraft, eraseBeside, tableAt, tableRules, tables } from "../lib/table.js";
+import { endDraft, eraseBeside, openCell, tableAt, tableRules, tables } from "../lib/table.js";
 import {
   Decoration,
   deleteMarkupBackward,
@@ -42,6 +43,7 @@ import {
 import { blockMenu } from "./blocks.js";
 import { Columns } from "./columns.js";
 import { collapse, extendRows, Helix, runKey } from "./helix.js";
+import { Picture } from "./picture.js";
 import { scroller } from "./scroller.js";
 import { drawnTables, enterTable, goToRow } from "./table.js";
 
@@ -83,7 +85,11 @@ class Sign extends WidgetType {
   }
 }
 
-function decorate(view) {
+/** What is drawn in place of the part of the note that `look` is of. */
+const signOf = (t, state, look) =>
+  look.kind === "image" ? new Picture(look, state.field(noteFolder), t) : new Sign(look);
+
+function decorate(t, view) {
   const all = [];
   const atomic = [];
   for (const one of lookOf(view.state, view.visibleRanges)) {
@@ -92,8 +98,11 @@ function decorate(view) {
       all.push(Decoration.line({ class: name }).range(from));
     } else if (kind === "style") {
       all.push(Decoration.mark({ class: name }).range(from, to));
+    } else if (kind === "image" && from === to) {
+      const widget = new Picture({ ...one, near: true }, view.state.field(noteFolder), t);
+      all.push(Decoration.widget({ widget, side: 1 }).range(to));
     } else {
-      const widget = kind === "hide" ? undefined : new Sign(one);
+      const widget = kind === "hide" ? undefined : signOf(t, view.state, one);
       const range = Decoration.replace({ widget }).range(from, to);
       all.push(range);
       atomic.push(range);
@@ -103,29 +112,31 @@ function decorate(view) {
 }
 
 /** Works the look out again when what it depends on changes, for what is on screen. */
-const look = ViewPlugin.fromClass(
-  class {
-    constructor(view) {
-      Object.assign(this, decorate(view));
-    }
-
-    update(update) {
-      if (
-        update.docChanged ||
-        update.selectionSet ||
-        update.viewportChanged ||
-        syntaxTree(update.state) !== syntaxTree(update.startState)
-      ) {
-        Object.assign(this, decorate(update.view));
+const look = (t) =>
+  ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        Object.assign(this, decorate(t, view));
       }
-    }
-  },
-  {
-    decorations: (plugin) => plugin.decorations,
-    provide: (plugin) =>
-      EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none),
-  },
-);
+
+      update(update) {
+        if (
+          update.docChanged ||
+          update.selectionSet ||
+          update.viewportChanged ||
+          update.state.field(noteFolder, false) !== update.startState.field(noteFolder, false) ||
+          syntaxTree(update.state) !== syntaxTree(update.startState)
+        ) {
+          Object.assign(this, decorate(t, update.view));
+        }
+      }
+    },
+    {
+      decorations: (plugin) => plugin.decorations,
+      provide: (plugin) =>
+        EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none),
+    },
+  );
 
 const renumbering = EditorState.transactionFilter.of((transaction) => {
   const changes = transaction.docChanged ? renumber(transaction) : [];
@@ -155,12 +166,12 @@ const bound = ({ key, change, pass = false }) => ({
 });
 
 /** What any text is drawn with: a note, to be written or only read, or a table's cell. */
-const drawing = (styleNonce) => [
+const drawing = (styleNonce, t) => [
   // Any `\r` in the text stays there (FR-12).
   EditorState.lineSeparator.of("\n"),
   EditorView.lineWrapping,
   EditorView.cspNonce.of(styleNonce),
-  look,
+  look(t),
 ];
 
 /** Ctrl+click on a link opens it (FR-08). */
@@ -319,14 +330,26 @@ export class Editor {
    *   t: (key: string, values?: object) => string, menu: import("./menu.js").Menu,
    *   shortcuts: import("../lib/shortcuts.js").Shortcut[],
    *   blockNames: Record<string, string[]>, onMode: (normal: boolean) => void,
+   *   pickImage: () => void,
    *   actions: { next: () => void, previous: () => void, find: () => void } }} options `styleNonce` lets the
    *   library's own styles in, under the page's policy; `onModified` is told
    *   when a note gets unsaved changes, or has none left; `onChange`, when what
    *   the note on screen has or what is selected in it changes; `onMode`, when
-   *   notes go to NORMAL or leave it, whose keys do `actions` outside the note
+   *   notes go to NORMAL or leave it, whose keys do `actions` outside the note;
+   *   `pickImage` asks for an image to put in it
    */
   constructor(parent, options) {
-    const { styleNonce, openLink, onModified, onChange, t, menu, shortcuts, blockNames } = options;
+    const {
+      styleNonce,
+      openLink,
+      onModified,
+      onChange,
+      t,
+      menu,
+      shortcuts,
+      blockNames,
+      pickImage,
+    } = options;
     this.helix = new Helix(options.actions, (normal) => {
       this.helix.sync(this.page);
       options.onMode(normal);
@@ -336,6 +359,8 @@ export class Editor {
     this.onModified = onModified;
     this.notes = new Map();
     this.shown = null;
+    /** The folder of the note on screen, or null while it is hidden. */
+    this.place = null;
     /** What is being looked for (FR-11), whichever note is on screen. */
     this.query = "";
     this.page = new Columns(parent, (docChanged) => {
@@ -348,7 +373,7 @@ export class Editor {
         onChange();
       }
     });
-    const drawn = drawing(styleNonce);
+    const drawn = drawing(styleNonce, t);
     const keysFor = (runs) =>
       Object.entries(runs).flatMap(([id, run]) =>
         editorKeys(shortcuts, id).map((key) => ({ key, run })),
@@ -368,6 +393,7 @@ export class Editor {
     const moves = { half_down: halfScreen(helix, true), half_up: halfScreen(helix, false) };
     this.extensions = [
       noteLanguage,
+      noteFolder,
       drawn,
       this.page.extensions,
       tableRules,
@@ -388,7 +414,7 @@ export class Editor {
         keys: keysFor({ undo, redo, ...moves }),
       }),
       helix.extensions(inNote(helix)),
-      blockMenu(t, blockNames),
+      blockMenu(t, blockNames, pickImage),
       history(),
       drawSelection(),
       EditorView.contentAttributes.of(() => ({ "aria-label": t("note.label") })),
@@ -437,6 +463,7 @@ export class Editor {
     this.add(id, this.stateOf(text));
     if (id === this.shown) {
       this.draw();
+      this.settleIn();
     }
   }
 
@@ -445,8 +472,8 @@ export class Editor {
     return this.notes.get(id).state.sliceDoc();
   }
 
-  /** Shows the note of tab `id`, a new one when it was never seen. */
-  show(id) {
+  /** Shows the note of tab `id`, a new one when it was never seen, which is in `folder`. */
+  show(id, folder) {
     if (id !== this.shown) {
       this.leave();
       if (!this.notes.has(id)) {
@@ -454,6 +481,15 @@ export class Editor {
       }
       this.shown = id;
       this.draw();
+    }
+    this.place = folder;
+    this.settleIn();
+  }
+
+  /** Has the images of the note on screen read from the folder it is in. */
+  settleIn() {
+    if (this.page.state.field(noteFolder) !== this.place) {
+      this.page.dispatch({ effects: setFolder.of(this.place) });
     }
   }
 
@@ -470,6 +506,37 @@ export class Editor {
     this.page.show(state, place, zoom);
     this.helix.sync(this.page);
     this.look(this.query);
+  }
+
+  // Images (FR-86, FR-87)
+
+  /** Where in the note the point `x`, `y` of the window is, or null outside it. */
+  placeAt(x, y) {
+    const view = this.page.views.find(({ dom }) => dom.contains(document.elementFromPoint(x, y)));
+    return view ? view.posAtCoords({ x, y }, false) : null;
+  }
+
+  /** Puts in the note of tab `id` the images that came, or gives the one it had its new address. */
+  bring({ id, at, address, names }) {
+    const note = this.notes.get(id);
+    if (!note) {
+      return;
+    }
+    const { state } = note;
+    let change;
+    if (address !== null) {
+      change = replaceAddress(state, at, address, names[0]);
+    } else if (at === null && this.helix.normal && !openCell(state)) {
+      change = pasted(state, markdownOf(names));
+    } else {
+      change = insertImages(state, names, at);
+    }
+    if (change && id === this.shown) {
+      this.page.dispatch({ ...change, scrollIntoView: address === null });
+    } else if (change) {
+      note.state = state.update(change).state;
+      this.compare(id);
+    }
   }
 
   /** How each note is being read, to be brought back another day (FR-56). */
@@ -627,11 +694,12 @@ export class Preview {
   /**
    * @param {HTMLElement} parent where it goes
    * @param {string} styleNonce as in {@link Editor}
+   * @param {(key: string) => string} t
    */
-  constructor(parent, styleNonce) {
+  constructor(parent, styleNonce, t) {
     this.extensions = [
       noteLanguage,
-      drawing(styleNonce),
+      drawing(styleNonce, t),
       tables,
       drawnTables(null),
       EditorState.readOnly.of(true),
@@ -641,8 +709,10 @@ export class Preview {
     scroller(this.view.scrollDOM);
   }
 
-  show(text) {
-    this.view.setState(EditorState.create({ doc: text, extensions: this.extensions }));
+  /** Shows `text`, of a note in `folder`. */
+  show(text, folder) {
+    const extensions = [...this.extensions, noteFolder.init(() => folder)];
+    this.view.setState(EditorState.create({ doc: text, extensions }));
     this.view.scrollDOM.scrollTop = 0;
   }
 }

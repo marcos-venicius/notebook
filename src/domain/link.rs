@@ -29,7 +29,8 @@ pub fn note_path(address: &str) -> Option<String> {
 
 /// `text` with each `%` and two hexadecimal digits as the byte they say. None
 /// when that is not text.
-fn decoded(text: &str) -> Option<String> {
+#[must_use]
+pub fn decoded(text: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let Some((&first, after)) = rest.split_first() {

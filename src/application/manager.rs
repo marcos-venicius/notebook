@@ -2,11 +2,12 @@
 //! moving and deleting it, with the open notes following along (FR-22 to
 //! FR-24, FR-50 to FR-52).
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::desk::Desk;
-use super::notes::OpenNote;
+use super::notes::{OpenNote, rewritten};
 use super::ports::NoteStore;
 use crate::domain::names::{NameError, folder_name, note_file, note_name, shows};
 use crate::domain::places::{moved, relative, within};
@@ -186,7 +187,7 @@ impl<S: NoteStore> Desk<S> {
     #[must_use]
     pub fn peek(&self, path: &str) -> Option<String> {
         let place = self.place(path).ok()?;
-        let note = OpenNote::open(&self.store, &place).ok()?;
+        let note = OpenNote::open(&self.store, &place, &self.folder).ok()?;
         note.saved_text().map(str::to_owned)
     }
 
@@ -224,16 +225,45 @@ impl<S: NoteStore> Desk<S> {
                 }
             }
         }
+        let mut written = self.rewrite_images(from, to);
         let ids: Vec<u64> = self.tabs.iter().map(Tab::id).collect();
         for id in ids {
             if let Some(note) = self.tabs.get_mut(id)
                 && let Some(place) = note.path().and_then(|path| moved(path, from, to))
             {
-                note.follow(place);
+                let change = written.remove(&place);
+                note.follow(place, change);
             }
         }
         let path = self.way_to(to);
         Ok(Moved { path, orphans })
+    }
+
+    /// Puts right the way to the images in the notes at `to`, which were at
+    /// `from` (FR-85), and gives what each one written had and has now. One
+    /// that cannot be written goes on finding them all the same.
+    fn rewrite_images(&self, from: &Path, to: &Path) -> HashMap<PathBuf, (Vec<u8>, Vec<u8>)> {
+        let path = self.way_to(to);
+        let places = if self.store.is_folder(to) {
+            let mut entries = Vec::new();
+            let is_note = |name: &str| note_name(name).is_some();
+            self.walk(&path, is_note, &mut Vec::new(), &mut entries);
+            let notes = entries.into_iter().filter(|entry| !entry.folder);
+            notes.map(|entry| self.folder.join(entry.path)).collect()
+        } else {
+            vec![to.to_owned()]
+        };
+        let mut written = HashMap::new();
+        for place in places {
+            if let Some(old) = moved(&place, to, from)
+                && let Ok(bytes) = self.store.read(&place)
+                && let Some(new) = rewritten(&bytes, &self.folder, &old, &place)
+                && self.store.write(&place, &new).is_ok()
+            {
+                written.insert(place, (bytes, new));
+            }
+        }
+        written
     }
 
     /// Closes the tabs of the notes at `place` or inside it, and gives those
@@ -663,5 +693,45 @@ mod tests {
             (desk.is_locked(note), note.revealed)
         };
         assert_eq!((of(1), of(2)), ((true, false), (false, true)));
+    }
+
+    /// A note with an image, `up` folders under the notes folder.
+    fn pictured(up: &str) -> Vec<u8> {
+        format!("![]({up}.images/a.png)").into_bytes()
+    }
+
+    #[test]
+    fn a_note_moved_still_has_the_way_to_its_images() {
+        let store = store(&["b/c.md", "d/e.md"]);
+        store.put("/n/a.md", &pictured(""));
+        store.put("/n/b/f/g.md", &pictured("../../"));
+        store.put("/n/b/f/h.png", &pictured("../../"));
+        let mut desk = desk(&store);
+        desk.move_into("a.md", "b", false).unwrap();
+        assert_eq!(store.get("/n/b/a.md").unwrap(), pictured("../"));
+        desk.move_into("b", "d", false).unwrap();
+        assert_eq!(store.get("/n/d/b/a.md").unwrap(), pictured("../../"));
+        assert_eq!(store.get("/n/d/b/f/g.md").unwrap(), pictured("../../../"));
+        assert_eq!(store.get("/n/d/b/f/h.png").unwrap(), pictured("../../"));
+        assert_eq!(store.get("/n/d/b/c.md").unwrap(), b"b/c.md");
+    }
+
+    #[test]
+    fn an_open_note_knows_its_file_was_put_right() {
+        let store = store(&["b/c.md"]);
+        store.put("/n/a.md", &pictured(""));
+        store.put("/n/d.md", &pictured(""));
+        let mut desk = desk(&store);
+        open(&mut desk, &["a.md", "d.md"]);
+        desk.tabs_mut().get_mut(1).unwrap().modified = true;
+        store.put("/n/d.md", b"![x](.images/a.png)");
+        for path in ["a.md", "d.md"] {
+            desk.move_into(path, "b", false).unwrap();
+        }
+        let places = ["/n/b/a.md".into(), "/n/b/d.md".into()];
+        assert_eq!(desk.look(&places), [2], "only what another program changed");
+        let note = desk.tabs().get(1).unwrap();
+        assert!(note.modified);
+        assert_eq!(note.saved_text(), Some("![](notebook://a.png)"));
     }
 }
