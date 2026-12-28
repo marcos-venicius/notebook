@@ -11,13 +11,13 @@ export class Menu {
     this.run = null;
     this.returnTo = null;
     this.element.addEventListener("click", (event) => {
-      const item = event.target.closest("button");
+      const item = event.target.closest("button:enabled");
       if (item) {
         this.choose(item.value);
       }
     });
     this.element.addEventListener("pointermove", (event) => {
-      event.target.closest("button")?.focus();
+      event.target.closest("button:enabled")?.focus();
     });
     document.addEventListener(
       "pointerdown",
@@ -39,7 +39,7 @@ export class Menu {
   }
 
   /**
-   * @param {{ label: string, action: string, keys: string }[][]} groups
+   * @param {{ label: string, action: string, keys: string, disabled?: boolean }[][]} groups
    * @param {{ x: number, y: number }} at
    * @param {(action: string) => void} run does what is chosen
    */
@@ -55,15 +55,16 @@ export class Menu {
     const { offsetWidth, offsetHeight, style } = this.element;
     style.left = `${placed(x, offsetWidth, window.innerWidth)}px`;
     style.top = `${placed(y, offsetHeight, window.innerHeight)}px`;
-    this.element.querySelector("button").focus();
+    this.element.querySelector("button:enabled")?.focus();
   }
 
-  item({ label, action, keys }) {
+  item({ label, action, keys, disabled = false }) {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "menu-item";
     item.role = "menuitem";
     item.value = action;
+    item.disabled = disabled;
     const name = document.createElement("span");
     name.textContent = label;
     const hint = document.createElement("span");
@@ -86,11 +87,11 @@ export class Menu {
   }
 
   key(event) {
-    const items = [...this.element.querySelectorAll("button")];
+    const items = [...this.element.querySelectorAll("button:enabled")];
     const at = items.indexOf(document.activeElement);
     const go = {
-      ArrowDown: () => items[(at + 1) % items.length].focus(),
-      ArrowUp: () => items.at(at - 1).focus(),
+      ArrowDown: () => items[(at + 1) % items.length]?.focus(),
+      ArrowUp: () => items.at(at - 1)?.focus(),
       Enter: () => items[at] && this.choose(items[at].value),
       Escape: () => this.hide(),
     }[event.key];

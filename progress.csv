@@ -7,7 +7,7 @@ M2,feature,Read and write Markdown with nothing lost,"FR-02, FR-12, FR-20",done,
 M3,feature,"Paragraphs, headings, quotes and dividers","FR-02, FR-03, FR-04",done,7df2779
 M3,feature,"Bold, italic, underline and links","FR-02, FR-03, FR-05, FR-06, FR-08",done,7df2779
 M3,feature,"Bulleted, numbered and task lists","FR-02, FR-03, FR-07, FR-09",done,7df2779
-M3,bug,An item indented or renumbered in a long note leaves nothing inside it behind,FR-09,done,
+M3,bug,An item indented or renumbered in a long note leaves nothing inside it behind,FR-09,done,6d75c50
 M3,feature,Undo and redo; half a screen down and up,"FR-10, FR-57",done,7df2779
 M4,feature,"Save, unsaved mark, confirmation on closing, new note","FR-30, FR-31, FR-32, FR-33, FR-55",done,9b166ba
 M4,feature,Changes on disk while a note is open,FR-34,done,9b166ba
@@ -74,6 +74,7 @@ M16,docs,Help and README explain images,FR-83,done,29f89fb
 M16,website,The site shows images in notes,FR-64,done,29f89fb
 M16,website,"The site shows version 2.0.0, with new screenshots","FR-64, FR-67, NFR-09",done,98c76fe
 M16,website,The site says that the sync with Google Drive is coming,FR-64,done,a2f8156
+M16,feature,"The menu of a tab closes it, the others, those on either side or all",FR-27,done,
 M17,docs,Decide where the client ID and secret stay and what to do with no keyring,"FR-77, NFR-10",done,bb58a5e
 M17,ci,"A release has a binary, built by its workflow, and the scripts that install it",NFR-09,done,fd5a62b
 M17,packaging,"install.sh downloads the latest release, and builds only when asked to",NFR-04,done,fd5a62b

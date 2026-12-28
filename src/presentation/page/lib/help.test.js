@@ -65,6 +65,7 @@ Notes and folders:
 Tabs:
   New tab: [Ctrl+N] [Ctrl+T]
   Close the tab: [Ctrl+W]
+  Close several tabs:
   Next or previous tab: [Ctrl+Tab] [Ctrl+Shift+Tab]
   Change the order: [drag]
   Close Notebook: [Ctrl+Q]

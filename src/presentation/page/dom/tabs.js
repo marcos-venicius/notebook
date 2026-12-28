@@ -18,13 +18,15 @@ export class TabStrip {
    * @param {(message: object) => void} send message to Rust
    * @param {import("./menu.js").Menu} menu
    * @param {(tab: { path: string | null, locked: boolean }) => void} lock
+   * @param {string} keys those that close the tab on screen
    */
-  constructor(strip, t, send, menu, lock) {
+  constructor(strip, t, send, menu, lock, keys) {
     this.strip = strip;
     this.t = t;
     this.send = send;
     this.menu = menu;
     this.lock = lock;
+    this.keys = keys;
     this.list = [];
     this.active = 0;
     this.drag = null;
@@ -87,11 +89,15 @@ export class TabStrip {
       this.send({ type, id: this.list[index].id });
     });
     strip.addEventListener("contextmenu", (event) => {
-      const tab = this.list[this.at(event)];
-      // A note with no file in the notes folder cannot be locked (FR-70).
-      if (tab?.path) {
+      const index = this.at(event);
+      const tab = this.list[index];
+      if (tab) {
         const at = { x: event.clientX, y: event.clientY };
-        this.menu.show(tabMenuOf(this.t, tab), at, () => this.lock(tab));
+        this.menu.show(tabMenuOf(this.t, this.list, index, this.keys), at, (action) =>
+          action === "lock"
+            ? this.lock(tab)
+            : this.send({ type: "close_tab", id: tab.id, which: action }),
+        );
       }
     });
     strip.addEventListener("auxclick", (event) => {

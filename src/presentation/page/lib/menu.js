@@ -35,8 +35,39 @@ const lockItem = (t, { locked }) => ({
   keys: "",
 });
 
-/** What a right click offers on the tab of a note. */
-export const tabMenuOf = (t, tab) => [[lockItem(t, tab)]];
+/**
+ * What a right click offers on a tab (FR-27). What would do nothing is greyed,
+ * so that the menu keeps its shape wherever it opens.
+ * @param {(key: string) => string} t
+ * @param {{ path: string | null, folder: string, locked: boolean, modified: boolean }[]} list
+ *   every tab
+ * @param {number} index the tab the menu is for
+ * @param {string} keys those that close the tab on screen
+ */
+export function tabMenuOf(t, list, index, keys) {
+  const tab = list[index];
+  const alone = list.length === 1;
+  // Closing the only tab, with nothing in it, would leave one like it.
+  const isNew = tab.path === null && tab.folder === "";
+  const isBare = alone && isNew && !tab.modified;
+  const item = (action, disabled, keys = "") => ({
+    label: t(`tabs.menu.${action}`),
+    action,
+    keys,
+    disabled,
+  });
+  return [
+    [
+      item("this", isBare, keys),
+      item("others", alone),
+      item("right", index === list.length - 1),
+      item("left", index === 0),
+      item("all", isBare),
+    ],
+    // A note with no file in the notes folder cannot be private (FR-70).
+    [{ ...lockItem(t, tab), disabled: tab.path === null }],
+  ];
+}
 
 /** What a right click offers on a cell of a table. */
 export function tableMenuOf(t) {

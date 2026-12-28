@@ -570,8 +570,8 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 effects.extend([self.tabs(), Effect::Tell(reply)]);
                 return effects;
             }
-            Message::CloseTab { id } => {
-                let closed = self.desk.close(Closing::Tab(id));
+            Message::CloseTab { id, which } => {
+                let closed = self.desk.close(Closing::Tabs(id, which));
                 return self.after(closed);
             }
             Message::Export => {
@@ -863,7 +863,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         match closed {
             Closed::Yes(Closing::App) => vec![Effect::Exit],
             Closed::Yes(Closing::Export) => vec![self.tabs(), Effect::PickExport],
-            Closed::Yes(Closing::Tab(_)) | Closed::No => vec![self.tabs()],
+            Closed::Yes(Closing::Tabs(..)) | Closed::No => vec![self.tabs()],
             Closed::Failed(id, error) => self.tabs_and(Some(not_saved(id, &error))),
             Closed::Ask(what, ids) => {
                 let tabs = self.desk.tabs().iter();
@@ -985,6 +985,7 @@ mod tests {
     use crate::application::desk::Choice;
     use crate::application::state::ManagerView;
     use crate::application::test_support::{Kept, Memory, Parcel, Parcels};
+    use crate::domain::tabs::Which;
     use crate::presentation::ipc::Text;
 
     const PATH: &str = "/notes/Untitled.md";
@@ -1196,6 +1197,28 @@ mod tests {
         assert_eq!(open("file:///etc/passwd"), []);
     }
 
+    fn close_tab(id: u64) -> Message {
+        Message::CloseTab {
+            id,
+            which: Which::This,
+        }
+    }
+
+    #[test]
+    fn the_tabs_around_one_are_closed() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        session.receive(Message::NewTab);
+        session.receive(Message::NewTab);
+        let left = Message::CloseTab {
+            id: 2,
+            which: Which::Left,
+        };
+        let two = (2, "Untitled", false, None);
+        let three = (3, "Untitled", false, None);
+        assert_eq!(session.receive(left), [tabs(3, &[two, three])]);
+    }
+
     #[test]
     fn tabs_are_added_shown_moved_and_closed() {
         let store = Memory::default();
@@ -1211,10 +1234,7 @@ mod tests {
             session.receive(Message::MoveTab { id: 1, to: 1 }),
             [tabs(1, &[two, one])]
         );
-        assert_eq!(
-            session.receive(Message::CloseTab { id: 1 }),
-            [tabs(2, &[two])]
-        );
+        assert_eq!(session.receive(close_tab(1)), [tabs(2, &[two])]);
     }
 
     #[test]
@@ -1345,7 +1365,7 @@ mod tests {
                 name: "Untitled".to_owned(),
             }],
         })];
-        assert_eq!(session.receive(Message::CloseTab { id: 2 }), asked);
+        assert_eq!(session.receive(close_tab(2)), asked);
         assert_eq!(session.close(), asked);
         let answer = |choice| Message::CloseAnswer {
             choice,
@@ -1545,7 +1565,7 @@ mod tests {
         assert_eq!(session.memory.writes.get(), 2, "no tab changed");
         session.receive(Message::SelectTab { id: 1 });
         assert_eq!(session.memory.load().tabs, [kept(PATH, true, view(4))]);
-        session.receive(Message::CloseTab { id: 1 });
+        session.receive(close_tab(1));
         assert_eq!(session.memory.load().tabs, []);
     }
 
@@ -1977,7 +1997,7 @@ mod tests {
         assert_eq!(locks(&effects).1, ["a*"], "hidden again");
         let effects = session.receive(Message::Reveal { id: 1 });
         assert_eq!(locks(&effects).1, ["a"]);
-        session.receive(Message::CloseTab { id: 1 });
+        session.receive(close_tab(1));
         let effects = session.receive(open("a.md"));
         assert_eq!(locks(&effects).1, ["a*"], "hidden in a new tab");
         let effects = session.receive(lock("a.md", false));

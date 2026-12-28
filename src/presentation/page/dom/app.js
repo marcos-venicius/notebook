@@ -141,7 +141,7 @@ for (const type of ["keydown", "pointerdown", "wheel"]) {
     { capture: true, passive: true },
   );
 }
-const strip = new TabStrip($("tabs-list"), t, send, menu, lock);
+const strip = new TabStrip($("tabs-list"), t, send, menu, lock, keysOf(shortcuts, "close").at(-1));
 const closing = new CloseQuestion(t, (choice, ids) => {
   const saved = choice === "save" ? ids : [];
   const texts = saved.map((id) => ({ id, text: editor.textToSave(id) }));

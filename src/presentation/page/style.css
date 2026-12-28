@@ -747,6 +747,11 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   background: var(--strong);
 }
 
+.menu-item:disabled {
+  color: var(--dim);
+  opacity: 0.6;
+}
+
 /* The menu of blocks (FR-13). */
 #blocks {
   width: 290px;

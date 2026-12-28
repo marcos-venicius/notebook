@@ -11,7 +11,7 @@ use super::notes::{OpenNote, rewritten};
 use super::ports::NoteStore;
 use crate::domain::names::{NameError, folder_name, note_file, note_name, shows};
 use crate::domain::places::{moved, relative, within};
-use crate::domain::tabs::Tab;
+use crate::domain::tabs::{Tab, Which};
 
 /// A note or a folder in the notes folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,7 +280,7 @@ impl<S: NoteStore> Desk<S> {
             .map(|tab| (tab.id(), tab.content.modified))
             .partition(|&(_, modified)| modified);
         for (id, _) in saved {
-            self.tabs.close(id, OpenNote::default);
+            self.tabs.close(id, Which::This, OpenNote::default);
         }
         pending.into_iter().map(|(id, _)| id).collect()
     }

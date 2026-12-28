@@ -335,6 +335,11 @@ They work as in `csview`:
   or the `+` opens an empty tab, which is a new note, as `Ctrl+N` does (FR-32); `Ctrl+W`, the `×`
   or the middle button closes one; `Ctrl+Tab` and `Ctrl+Shift+Tab` go through them, round at
   either end. Dragging reorders them. Closing the last tab leaves a new note in its place.
+  - A right click on a tab opens a menu: "Close", "Close other tabs", "Close tabs to the right",
+    "Close tabs to the left", "Close all tabs" and, apart, whether its note is private (FR-70). What
+    would do nothing there is greyed.
+  - Closing several asks once about those with unsaved changes (FR-55), and Cancel closes none. When
+    the tab on screen closes with them, the one that was clicked is shown.
 - **FR-28** **A note is never open in two tabs.** Opening one that already has a tab focuses that
   tab, as it was left, and opens no other. This holds wherever it is opened from: the manager,
   "Open a note" or a link in another note. A symbolic link and the file it leads to are the same

@@ -10,13 +10,13 @@ use serde::Deserialize;
 use super::notes::{OpenError, OpenNote, SaveError};
 use super::ports::NoteStore;
 use crate::domain::names::{EXTENSION, first_free};
-use crate::domain::tabs::{Tab, Tabs};
+use crate::domain::tabs::{Tab, Tabs, Which};
 
 /// What is being closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closing {
-    /// The tab with this id.
-    Tab(u64),
+    /// These tabs, from the one with this id.
+    Tabs(u64, Which),
     /// Notebook, with every tab.
     App,
     /// Nothing: an export takes what is on disk, so it asks about unsaved
@@ -40,7 +40,7 @@ pub enum Choice {
 /// What asking to close, or answering about it, led to.
 #[derive(Debug)]
 pub enum Closed {
-    /// It closed: the tab is gone, or Notebook can go.
+    /// It closed: the tabs are gone, or Notebook can go.
     Yes(Closing),
     /// Nothing closed.
     No,
@@ -299,23 +299,23 @@ impl<S: NoteStore> Desk<S> {
     }
 
     fn finish(&mut self, what: Closing) -> Closed {
-        if let Closing::Tab(id) = what {
-            self.tabs.close(id, OpenNote::default);
+        if let Closing::Tabs(id, which) = what {
+            self.tabs.close(id, which, OpenNote::default);
         }
         Closed::Yes(what)
     }
 
     /// The tabs of `what` with unsaved changes, in the strip's order.
     fn pending(&self, what: Closing) -> Vec<u64> {
-        self.tabs
-            .iter()
-            .filter(|tab| match what {
-                Closing::Tab(id) => tab.id() == id,
-                Closing::App | Closing::Export => true,
-            })
-            .filter(|tab| tab.content.modified)
-            .map(Tab::id)
-            .collect()
+        let modified = self.tabs.iter().filter(|tab| tab.content.modified);
+        let modified = modified.map(Tab::id);
+        match what {
+            Closing::Tabs(id, which) => {
+                let those = self.tabs.those(id, which);
+                modified.filter(|id| those.contains(id)).collect()
+            }
+            Closing::App | Closing::Export => modified.collect(),
+        }
     }
 }
 
@@ -467,13 +467,13 @@ mod tests {
     fn what_has_no_changes_closes_at_once() {
         let store = Memory::default();
         let mut desk = pending(&store);
-        let closed = desk.close(Closing::Tab(2));
-        assert!(matches!(closed, Closed::Yes(Closing::Tab(2))));
+        let closed = desk.close(Closing::Tabs(2, Which::This));
+        assert!(matches!(closed, Closed::Yes(Closing::Tabs(2, Which::This))));
         assert_eq!(ids(&desk), [1, 3]);
         let mut desk = self::desk(&store);
         let closed = desk.close(Closing::App);
         assert!(matches!(closed, Closed::Yes(Closing::App)));
-        desk.close(Closing::Tab(1));
+        desk.close(Closing::Tabs(1, Which::This));
         assert_eq!(ids(&desk), [2], "a new note in its place");
     }
 
@@ -485,9 +485,22 @@ mod tests {
             matches!(desk.close(Closing::App), Closed::Ask(Closing::App, asked) if asked == [1, 3])
         );
         assert!(
-            matches!(desk.close(Closing::Tab(3)), Closed::Ask(Closing::Tab(3), asked) if asked == [3])
+            matches!(desk.close(Closing::Tabs(3, Which::This)), Closed::Ask(Closing::Tabs(3, Which::This), asked) if asked == [3])
         );
         assert_eq!(ids(&desk), [1, 2, 3]);
+    }
+
+    #[test]
+    fn only_the_tabs_being_closed_are_asked_about() {
+        let store = Memory::default();
+        let mut desk = pending(&store);
+        let others = Closing::Tabs(1, Which::Others);
+        assert!(
+            matches!(desk.close(others), Closed::Ask(what, asked) if what == others && asked == [3])
+        );
+        desk.answer(Choice::Discard, texts(&[]), |_| unreachable!());
+        assert_eq!(ids(&desk), [1]);
+        assert!(desk.tabs().get(1).unwrap().modified);
     }
 
     #[test]
@@ -506,9 +519,9 @@ mod tests {
     fn discarding_closes_without_saving() {
         let store = Memory::default();
         let mut desk = pending(&store);
-        desk.close(Closing::Tab(1));
+        desk.close(Closing::Tabs(1, Which::This));
         let closed = desk.answer(Choice::Discard, texts(&[1]), |_| unreachable!());
-        assert!(matches!(closed, Closed::Yes(Closing::Tab(1))));
+        assert!(matches!(closed, Closed::Yes(Closing::Tabs(1, Which::This))));
         assert_eq!(ids(&desk), [2, 3]);
         assert_eq!(store.get("/notes/Untitled.md"), None);
     }

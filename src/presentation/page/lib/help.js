@@ -92,6 +92,7 @@ export const SUBJECTS = [
     entries: [
       { id: "new", detail: false, ways: [{ action: "new" }] },
       { id: "close", detail: true, ways: [{ action: "close" }] },
+      { id: "several", detail: true, ways: [] },
       { id: "next", detail: false, ways: [{ action: "next" }, { action: "previous" }] },
       { id: "order", detail: false, ways: [{ words: "drag" }] },
       { id: "quit", detail: true, ways: [{ action: "quit" }] },

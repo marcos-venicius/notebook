@@ -15,11 +15,55 @@ test("on a note", () => {
   ]);
 });
 
-test("on a private note, and on a tab", () => {
+test("on a private note", () => {
   const unlock = { label: "private.unlock", action: "lock", keys: "" };
   assert.deepEqual(menuOf(t, { folder: false, locked: true })[0][2], unlock);
-  assert.deepEqual(tabMenuOf(t, { locked: true }), [[unlock]]);
-  assert.deepEqual(tabMenuOf(t, { locked: false }), [[{ ...unlock, label: "private.lock" }]]);
+});
+
+/** A tab in the notes folder, but for what `other` says. */
+const tab = (other = {}) => ({
+  path: "a.md",
+  folder: "",
+  locked: false,
+  modified: false,
+  ...other,
+});
+const greyed = (list, index) =>
+  tabMenuOf(t, list, index, "Ctrl+W")
+    .flat()
+    .filter(({ disabled }) => disabled)
+    .map(({ action }) => action);
+
+test("on a tab", () => {
+  const list = [tab(), tab({ locked: true }), tab()];
+  const item = (action, keys = "") => ({
+    label: `tabs.menu.${action}`,
+    action,
+    keys,
+    disabled: false,
+  });
+  const lock = { label: "private.unlock", action: "lock", keys: "", disabled: false };
+  assert.deepEqual(tabMenuOf(t, list, 1, "Ctrl+W"), [
+    [item("this", "Ctrl+W"), item("others"), item("right"), item("left"), item("all")],
+    [lock],
+  ]);
+  assert.equal(tabMenuOf(t, list, 0, "Ctrl+W")[1][0].label, "private.lock");
+});
+
+test("on a tab, what would do nothing is greyed", () => {
+  const list = [tab(), tab(), tab({ path: null })];
+  assert.deepEqual(greyed(list, 0), ["left"]);
+  assert.deepEqual(greyed(list, 1), []);
+  assert.deepEqual(greyed(list, 2), ["right", "lock"]);
+  assert.deepEqual(greyed([tab()], 0), ["others", "right", "left"]);
+});
+
+test("the only tab closes unless it is a new note with nothing in it", () => {
+  const only = (other) => greyed([tab({ path: null, ...other })], 0);
+  assert.deepEqual(only({}), ["this", "others", "right", "left", "all", "lock"]);
+  const closes = ["others", "right", "left", "lock"];
+  assert.deepEqual(only({ modified: true }), closes);
+  assert.deepEqual(only({ folder: "~/Documents" }), closes);
 });
 
 test("on a folder", () => {

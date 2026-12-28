@@ -9,6 +9,7 @@ use crate::application::desk::Choice;
 use crate::application::settings::{Language, LanguageChoice, Theme};
 use crate::application::state::{ManagerView, View};
 use crate::application::transfer::Keep;
+use crate::domain::tabs::Which;
 
 /// What the page says. A tab goes by its id.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -102,10 +103,13 @@ pub enum Message {
         /// The place, counted from 0.
         to: usize,
     },
-    /// Close a tab.
+    /// Close a tab, or those around it.
     CloseTab {
-        /// Which.
+        /// That tab.
         id: u64,
+        /// Which to close.
+        #[serde(default)]
+        which: Which,
     },
     /// A note came to have unsaved changes, or no longer has any (FR-31).
     Modified {
@@ -575,6 +579,22 @@ mod tests {
                 }]
             })
         );
+    }
+
+    #[test]
+    fn a_tab_closes_alone_unless_the_message_says_so() {
+        let close = |which| Some(Message::CloseTab { id: 1, which });
+        assert_eq!(decode(r#"{"type":"close_tab","id":1}"#), close(Which::This));
+        for (name, which) in [
+            ("this", Which::This),
+            ("others", Which::Others),
+            ("right", Which::Right),
+            ("left", Which::Left),
+            ("all", Which::All),
+        ] {
+            let message = format!(r#"{{"type":"close_tab","id":1,"which":"{name}"}}"#);
+            assert_eq!(decode(&message), close(which));
+        }
     }
 
     #[test]

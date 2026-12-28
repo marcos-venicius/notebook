@@ -15,6 +15,8 @@ Work is recorded under `## Unreleased` as it lands. A release renames that headi
 
 ## Unreleased
 
+- A right click on a tab closes it, the others, those to its right or to its left, or all of them. The
+  menu only had whether its note is private.
 - `Tab`, and a change to a numbered list, no longer leave behind what is inside an item. It happened now
   and then, in a long note or with the computer busy.
 
