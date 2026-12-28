@@ -405,26 +405,25 @@
       <section id="install">
         <div class="wrap">
           <h2 class="reveal" data-i18n="install.title">Install</h2>
-          <p class="install-sub reveal" data-i18n="install.sub">On Linux, built from the source and ending in your launcher.</p>
+          <p class="install-sub reveal" data-i18n="install.sub">On Linux, with one line in a terminal and no account.</p>
           <ol class="steps">
             <li class="reveal">
-              <h3 data-i18n="install.libraries.title">The libraries</h3>
-              <p data-i18n="install.libraries.text">The window is the system's WebKitGTK view. To build, its development files, and Rust through rustup: the repository pins its version, which rustup fetches by itself.</p>
-              <pre class="shell"><span class="prompt">$ </span>sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev pkg-config</pre>
-            </li>
-            <li class="reveal">
-              <h3 data-i18n="install.build.title">Build and install</h3>
-              <p data-i18n="install.build.text">install.sh builds in release mode and installs the binary, its icon and a desktop entry under ~/.local, or wherever PREFIX says.</p>
-              <pre class="shell"><span class="prompt">$ </span>git clone https://github.com/marcos-venicius/notebook.git
-<span class="prompt">$ </span>cd notebook
-<span class="prompt">$ </span>./install.sh</pre>
+              <h3 data-i18n="install.get.title">Paste this in a terminal</h3>
+              <p data-i18n="install.get.text">The script downloads the latest release, checks it and puts Notebook in your launcher, under ~/.local. Run it again to update.</p>
+              <pre class="shell"><span class="prompt">$ </span>curl -fsSL https://github.com/marcos-venicius/notebook/releases/latest/download/install.sh | sh</pre>
             </li>
             <li class="reveal">
               <h3 data-i18n="install.open.title">Write</h3>
-              <p data-i18n="install.open.text">From the launcher or a terminal. The first run asks where to keep your notes. uninstall.sh takes it all away again, and leaves your notes and settings alone.</p>
+              <p data-i18n="install.open.text">From the launcher or a terminal. The first run asks where to keep your notes.</p>
               <pre class="shell"><span class="prompt">$ </span>notebook</pre>
             </li>
+            <li class="reveal">
+              <h3 data-i18n="install.remove.title">Changed your mind?</h3>
+              <p data-i18n="install.remove.text">It takes Notebook away again, and leaves your notes and settings alone.</p>
+              <pre class="shell"><span class="prompt">$ </span>curl -fsSL https://github.com/marcos-venicius/notebook/releases/latest/download/uninstall.sh | sh</pre>
+            </li>
           </ol>
+          <p class="stack install-sub reveal" data-i18n="install.needs">It needs an x86_64 computer and the system's WebKitGTK 4.1, which most desktops have: if yours does not, the script says what to install. The repository says how to build it from the source.</p>
         </div>
       </section>
     </main>

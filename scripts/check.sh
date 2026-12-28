@@ -124,7 +124,7 @@ if grep -q '^\.githooks/' <<<"${changed}"; then
   .githooks/tests/mutate.sh
 fi
 
-if grep -qE '^(install\.sh|uninstall\.sh|linux/|scripts/tests/install)' <<<"${changed}"; then
+if grep -qE '^(install\.sh|uninstall\.sh|linux/|scripts/package\.sh|scripts/tests/install)' <<<"${changed}"; then
   step "mutation: install scripts"
   scripts/tests/install.mutate.sh
 fi

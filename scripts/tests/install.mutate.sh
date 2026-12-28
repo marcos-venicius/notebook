@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Mutation testing for install.sh and uninstall.sh (NFR-04).
+# Mutation testing for install.sh, uninstall.sh and scripts/package.sh (NFR-04,
+# NFR-09).
 #
 # Shell has no standard mutation tool, so the mutants are listed here by hand,
 # as for the commit-msg hook: each one replaces a piece of a script that occurs
@@ -39,14 +40,6 @@ PREFIX="${PREFIX:-${HOME}/local}"
 cd "$(dirname "$0")"
 ---- replace
 
-==== install.sh
-cargo build --release
----- replace
-cargo build
-==== install.sh
-install -m 755 target/release/notebook
----- replace
-install -m 644 target/release/notebook
 ==== install.sh
 install -m 644 assets/notebook.png
 ---- replace
@@ -103,6 +96,123 @@ if true; then
 echo "Installed ${BINDIR}/notebook"
 ---- replace
 echo "Installed notebook"
+==== install.sh
+main "$@"
+---- replace
+main
+==== install.sh
+cargo build --release --locked
+---- replace
+cargo build --release
+==== install.sh
+cargo build --release --locked
+---- replace
+cargo build --locked
+==== install.sh
+install -m 755 "${binary}"
+---- replace
+install -m 644 "${binary}"
+==== install.sh
+if [ "${system}" != "Linux x86_64" ]; then
+---- replace
+if false; then
+==== install.sh
+for tool in curl tar gzip sha256sum; do
+---- replace
+for tool in curl; do
+==== install.sh
+for tool in curl tar gzip sha256sum; do
+---- replace
+for tool in tar gzip sha256sum; do
+==== install.sh
+trap 'rm -rf "${tmp}"' EXIT
+---- replace
+
+==== install.sh
+curl -fsSL --proto '=https'
+---- replace
+curl -fsSL
+==== install.sh
+curl -fsSL --proto '=https'
+---- replace
+curl -sSL --proto '=https'
+==== install.sh
+fail "could not download ${file}"
+---- replace
+true
+==== install.sh
+|| fail "the download is damaged; try again"
+---- replace
+|| true
+==== install.sh
+      download
+---- replace
+      cd "$(dirname "$0")"
+==== install.sh
+grep 'not found'
+---- replace
+grep 'found'
+==== install.sh
+grep 'not found'
+---- replace
+grep '=>'
+==== install.sh
+if [ -n "${lacking}" ]; then
+---- replace
+if true; then
+==== install.sh
+      echo "${lacking}"
+---- replace
+      true
+==== install.sh
+if command -v ldd >/dev/null 2>&1; then
+---- replace
+if true; then
+==== install.sh
+*) fail "unknown option: $1. The only one is --build" ;;
+---- replace
+*) download; binary=notebook ;;
+==== install.sh
+  echo "install: $*" >&2
+  exit 1
+---- replace
+  echo "install: $*" >&2
+==== scripts/package.sh
+install -m 755 target/release/notebook
+---- replace
+install -m 644 target/release/notebook
+==== scripts/package.sh
+rm -rf "${out}"
+---- replace
+
+==== scripts/package.sh
+install -m 644 linux/notebook.desktop "${out}/notebook/linux/"
+---- replace
+
+==== scripts/package.sh
+ --owner=0 --group=0
+---- replace
+
+==== scripts/package.sh
+rm -r "${out}/notebook"
+---- replace
+
+==== scripts/package.sh
+install -m 755 install.sh uninstall.sh
+---- replace
+install -m 755 install.sh
+==== scripts/package.sh
+src/presentation/page/vendor/codemirror-LICENSE.txt
+---- replace
+
+==== scripts/package.sh
+echo "Wrote ${out}"
+---- replace
+
+==== scripts/package.sh
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+---- replace
+
 ==== uninstall.sh
 PREFIX="${PREFIX:-${HOME}/.local}"
 ---- replace
@@ -194,10 +304,11 @@ for index in "${!scripts[@]}"; do
     stale=$((stale + 1))
     continue
   fi
-  mutated=${tmp}/${script}
+  mutated=${tmp}/${script##*/}
   printf '%s\n' "${original/"${find}"/"${replace}"}" >"${mutated}"
   case ${script} in
     install.sh) under=(INSTALL="${mutated}") ;;
+    scripts/package.sh) under=(PACKAGE="${mutated}") ;;
     *) under=(UNINSTALL="${mutated}") ;;
   esac
   if env "${under[@]}" "${suite}" -q >/dev/null 2>&1; then

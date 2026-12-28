@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
 # Undoes install.sh. Set PREFIX to the same value it was installed with.
+#
+# Usage: curl -fsSL https://github.com/marcos-venicius/notebook/releases/latest/download/uninstall.sh | sh
 set -eu
 
 PREFIX="${PREFIX:-${HOME}/.local}"

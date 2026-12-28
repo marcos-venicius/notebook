@@ -13,6 +13,12 @@ Versions follow [Semantic Versioning](https://semver.org):
 Work is recorded under `## Unreleased` as it lands. A release renames that heading to
 `## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
 
+## Unreleased
+
+- Installing takes one line in a terminal, with no clone, no Rust and nothing to build: `install.sh`
+  downloads the binary of the latest release. Run it again to update. In a clone, `./install.sh` now
+  does that too, and `./install.sh --build` builds from the source.
+
 ## 2.0.0 — 2026-12-28
 
 - A lock button in the tab strip makes the note on screen private, or no longer so, and shows which it

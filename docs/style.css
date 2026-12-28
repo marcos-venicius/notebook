@@ -1326,6 +1326,11 @@ kbd {
   padding: 70px 0 90px;
 }
 
+#install .stack {
+  margin-top: 40px;
+  font-size: 15px;
+}
+
 /* One step under the other: each command fits on its lines. */
 #install .steps {
   grid-template-columns: minmax(0, 1fr);
@@ -1344,14 +1349,15 @@ kbd {
 .shell {
   margin: 14px 0 0;
   padding: 12px 14px;
-  overflow-x: auto;
   border: 1px solid var(--edge);
   border-radius: 10px;
   background: var(--panel);
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.6;
-  white-space: pre;
+  /* A command is always seen whole. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .shell .prompt {

@@ -1,7 +1,6 @@
 # Publishes a release on GitHub (NFR-09) when a version tag, v1.2.3, is
-# pushed: only its text, that version's section of CHANGELOG.md. It has no
-# binaries, since Notebook is built where it is installed (install.sh).
-# Adapted from csview.
+# pushed: that version's section of CHANGELOG.md as its text, and what
+# scripts/package.sh makes, for install.sh to download. Adapted from csview.
 name: release
 
 on:
@@ -12,12 +11,53 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # In an older Ubuntu than the latest: a binary runs with the C library it was
+  # built with and newer ones, never older.
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Install what the build needs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git \
+            pkg-config libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev
+
+      - uses: actions/checkout@v7
+
+      # The version is the one rust-toolchain.toml pins.
+      - name: Install Rust
+        run: |
+          curl -fsSL --proto '=https' https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain none
+          echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Check that it runs
+        run: ./target/release/notebook --help
+
+      - name: Package
+        run: scripts/package.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: target/package/
+          if-no-files-found: error
+
   publish:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v7
@@ -53,17 +93,26 @@ jobs:
           fi
           cat notes.md
 
-      # A run started again for the same tag updates the text.
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package/
+
+      # The release only shows once it has its files, so that install.sh never
+      # finds the latest one without them. A run started again for the same tag
+      # updates the text and the files.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release edit "${GITHUB_REF_NAME}" --notes-file notes.md
+            gh release upload "${GITHUB_REF_NAME}" package/* --clobber
           else
             gh release create "${GITHUB_REF_NAME}" \
               --verify-tag \
               --latest \
               --title "Notebook ${GITHUB_REF_NAME#v}" \
-              --notes-file notes.md
+              --notes-file notes.md \
+              package/*
           fi

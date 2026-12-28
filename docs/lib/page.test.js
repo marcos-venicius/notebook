@@ -140,7 +140,8 @@ test("the site names only its own address and the repository", () => {
       .filter(
         (address) =>
           !address.startsWith(ADDRESS) &&
-          ![REPOSITORY, `${REPOSITORY}.git`, "https://schema.org"].includes(address) &&
+          ![REPOSITORY, "https://schema.org"].includes(address) &&
+          !address.startsWith(`${REPOSITORY}/releases/latest/download/`) &&
           !address.startsWith("http://www.sitemaps.org/schemas/"),
       );
     assert.deepEqual(foreign, [], file);

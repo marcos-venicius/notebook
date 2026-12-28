@@ -46,25 +46,37 @@ See it at <https://marcos-venicius.github.io/notebook/>.
 
 ## Install
 
-Notebook needs WebKitGTK 4.1 and is tested on Wayland. To build it, install its development files
-and Rust, through [rustup](https://rustup.rs): the repository pins the version, which rustup
-fetches by itself. On Ubuntu:
+On Linux, on x86_64:
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev pkg-config
+curl -fsSL https://github.com/marcos-venicius/notebook/releases/latest/download/install.sh | sh
 ```
 
-Then, in a clone of this repository:
+It downloads the latest release, checks it and installs the binary, the icon and a desktop entry under
+`~/.local`. Notebook is then in the launcher, and `notebook` runs it from a terminal. To update, run it
+again. To install somewhere else, put `PREFIX=/some/folder` before `sh`.
+
+Notebook uses the system's WebKitGTK 4.1, which most desktops have. If yours does not, the script says
+so. It is `libwebkit2gtk-4.1-0` on Ubuntu and Debian, `webkit2gtk4.1` on Fedora and `webkit2gtk-4.1` on
+Arch. The binary runs on Ubuntu 22.04 and anything as new, and Notebook is tested on Wayland.
+
+To take it all away again, leaving your notes and settings alone:
 
 ```sh
-./install.sh
+curl -fsSL https://github.com/marcos-venicius/notebook/releases/latest/download/uninstall.sh | sh
 ```
 
-It builds in release mode and installs the binary, the icon and a desktop entry under `~/.local`,
-or wherever `PREFIX` says. Notebook is then in the launcher, and `notebook` runs it from a
-terminal. `./uninstall.sh` takes it all away again, and leaves your notes and settings alone.
+### From the source
 
-To try it without installing: `cargo run --release`.
+Install the development files of WebKitGTK and Rust, through [rustup](https://rustup.rs): the
+repository pins the version, which rustup fetches by itself. On Ubuntu:
+
+```sh
+sudo apt install build-essential libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev pkg-config
+```
+
+Then, in a clone of this repository, `./install.sh --build` builds and installs it. To try it without
+installing: `cargo run --release`.
 
 ## Usage
 

@@ -28,9 +28,16 @@ section 15.
 - **NFR-02** The architecture follows `csview`'s layers (domain, application, infrastructure,
   presentation), as `CLAUDE.md` describes.
 - **NFR-03** Target platform: Linux, tested on Wayland (COSMIC).
-- **NFR-04** Distribution: `install.sh`, which builds and installs the binary, the `.desktop`
-  file and the icon under `~/.local` (or `PREFIX`), and `uninstall.sh`, which removes them and
-  leaves the notes and the settings alone. The icon, a closed notebook
+- **NFR-04** Distribution: `install.sh`, one line to paste in a terminal, which downloads the latest
+  release (NFR-09), checks it against its checksum and installs the binary, the `.desktop` file and
+  the icon under `~/.local` (or `PREFIX`). It needs no clone and no Rust, and running it again
+  updates Notebook. When the system lacks a library, it says which and what to install.
+  - In a clone, `./install.sh --build` builds the binary from the source instead. It is the way for
+    who is not on x86_64, the only processor with a binary.
+  - Something wrong with the download installs nothing.
+  - `uninstall.sh`, one line too, removes what was installed and leaves the notes and the settings alone.
+
+  The icon, a closed notebook
   with a page marker, follows the family's rules: flat, one `<rect>` in `#1f6feb` and one white
   `<path>`. It is `assets/notebook.svg`, and `scripts/icon.sh` draws its PNG.
 - **NFR-05** Every new dependency needs an explicit reason.
@@ -47,8 +54,10 @@ section 15.
 - **NFR-09** **Releases.** Versions follow Semantic Versioning, written in `Cargo.toml` and on the
   website. A release renames `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z — YYYY-MM-DD` and is
   tagged `vX.Y.Z`. Pushing the tag publishes it on GitHub, marked as the latest, with that section as
-  its text and no binaries: Notebook is built by `install.sh`. A tag that is not the version in
-  `Cargo.toml`, or that has no section, publishes nothing.
+  its text. A tag that is not the version in `Cargo.toml`, or that has no section, publishes nothing.
+  - It has a package for Linux on x86_64, with its checksum, and `install.sh` and `uninstall.sh`. The
+    package has the binary, the `.desktop` file, the icon and the licenses.
+  - The binary is built by the workflow in Ubuntu 22.04, so that it runs there and in anything newer.
 
 ## 3. The editor
 
@@ -689,9 +698,12 @@ person's own Drive.
 - **NFR-10** **Credentials.** What gives access to a user's Drive is kept only on their computer, in the
   system's keyring, and never in the repository, a log or an export. The sign-in uses PKCE. The
   libraries for HTTPS and for the keyring need no system package beyond those Notebook already asks for.
-  - The client ID and the client secret of the project's Google app are not a user's, and stay in a JSON
-    file in the repository, since Notebook is built on each user's computer (NFR-04). Google does not
-    treat the secret of a desktop app as one: by itself it gives access to no one's Drive.
+  - The client ID and the client secret of the project's Google app are not in the repository, which
+    Google's policies forbid. The release's workflow has them, as secrets of GitHub Actions, and puts
+    them in the binary it builds (NFR-09). They are no secret to who has the binary, as Google says of
+    any desktop app: by themselves they give access to no one's Drive.
+  - Who builds Notebook from the source gives credentials of their own to have the sync, and without
+    them Notebook has none.
   - Where there is no keyring, or it stays locked, nothing is written to a file in its place: sync works,
     and the sign-in is asked for each time Notebook opens. The settings say why, and that installing a
     keyring avoids it.
