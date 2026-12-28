@@ -59,6 +59,21 @@ pub struct Synced {
     pub failed: Option<String>,
 }
 
+/// What a sync does to the files here, for what is known of a note by its path,
+/// such as that it is private (FR-70), to go on with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shift {
+    /// What is at `to`, or is about to be, is the note at `from` or a copy.
+    Follows {
+        /// Where the note was.
+        from: PathBuf,
+        /// Where it is too.
+        to: PathBuf,
+    },
+    /// There is no note here any more.
+    Gone(PathBuf),
+}
+
 /// The two sides, and what they had.
 #[derive(Debug)]
 pub struct Syncing<'a, W, S, L> {
@@ -83,13 +98,19 @@ impl From<io::Error> for Trouble {
 
 impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
     /// Makes both sides the same, but for the notes in tabs. It stops between
-    /// two steps when it `is_over`.
+    /// two steps when it `is_over`, and says to `tell` where notes go: before
+    /// one is there, and after it is no more where it was.
     ///
     /// # Errors
     ///
     /// When it could not go on. What was done before it stays done,
     /// and the next time goes on from there.
-    pub fn run(&self, scope: &Scope, is_over: &dyn Fn() -> bool) -> Result<Synced, Trouble> {
+    pub fn run(
+        &self,
+        scope: &Scope,
+        is_over: &dyn Fn() -> bool,
+        tell: &dyn Fn(Shift),
+    ) -> Result<Synced, Trouble> {
         let here = self.scan(&scope.folder)?;
         let listing = self.drive.list()?;
         let root = match listing.root {
@@ -118,13 +139,35 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             (path.clone(), (known.id.clone(), item))
         });
         let known: There = known.collect();
+        // Whatever the steps are, one that was moved in Drive is the same note.
+        let ways: BTreeMap<&String, &String> =
+            known.iter().map(|(path, (id, _))| (id, path)).collect();
+        for (to, (id, _)) in &there {
+            if let Some(from) = ways.get(id).filter(|from| **from != to) {
+                tell(Shift::Follows {
+                    from: scope.folder.join(from),
+                    to: scope.folder.join(to),
+                });
+            }
+        }
         let mut synced = Synced::default();
         for step in plan(&here, &there, &known) {
             if is_over() {
                 break;
             }
+            match &step {
+                Step::Fetch(path) | Step::Clash(path) if scope.open.contains(path) => {
+                    synced.waiting.push(path.clone());
+                    continue;
+                }
+                // It is still what the tab shows: this waits for it to close.
+                Step::MoveHere(path, _) | Step::TrashHere(path) if scope.open.contains(path) => {
+                    continue;
+                }
+                _ => {}
+            }
             let is_news = !matches!(step, Step::Learn(_) | Step::Forget(_));
-            match self.take(step, scope, &here, &mut there, &mut ledger, &mut synced) {
+            match self.take(step, scope, &here, &mut there, &mut ledger, tell) {
                 // One that cannot be done does not keep the others from it.
                 Err(Trouble::Failed(why)) => synced.failed = synced.failed.or(Some(why)),
                 done => done?,
@@ -196,9 +239,8 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         here: &Here,
         there: &mut There,
         ledger: &mut Ledger,
-        synced: &mut Synced,
+        tell: &dyn Fn(Shift),
     ) -> Result<(), Trouble> {
-        let is_open = |path: &String| scope.open.contains(path);
         match step {
             Step::Learn(path) => {
                 if let Some((id, item)) = there.get(&path) {
@@ -237,9 +279,6 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 there.remove(&path);
                 ledger.items.remove(&path);
             }
-            Step::Fetch(path) | Step::Clash(path) if is_open(&path) => synced.waiting.push(path),
-            // It is still what the tab shows: this waits for it to close.
-            Step::MoveHere(path, _) | Step::TrashHere(path) if is_open(&path) => {}
             Step::Fetch(path) => {
                 let bytes = self.download(&path, there)?;
                 if self.is_inside(scope, &path)
@@ -252,8 +291,12 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 // Before anything is moved, so that the note is never missing.
                 let bytes = self.download(&path, there)?;
                 let place = scope.folder.join(&path);
-                let copy = self.copy_of(scope, &path);
-                self.store.rename(&place, &scope.folder.join(copy))?;
+                let copy = scope.folder.join(self.copy_of(scope, &path));
+                tell(Shift::Follows {
+                    from: place.clone(),
+                    to: copy.clone(),
+                });
+                self.store.rename(&place, &copy)?;
                 self.put(path, &bytes, scope, there, ledger)?;
             }
             Step::MoveHere(from, to) => {
@@ -263,7 +306,9 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                     if let Some(folder) = place.parent() {
                         self.store.create_folder(folder)?;
                     }
-                    self.store.rename(&scope.folder.join(&from), &place)?;
+                    let old = scope.folder.join(&from);
+                    self.store.rename(&old, &place)?;
+                    tell(Shift::Gone(old));
                     if let Some(known) = ledger.items.remove(&from) {
                         ledger.items.insert(to, known);
                     }
@@ -285,6 +330,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 if is_as_it_was && is_empty && is_gone {
                     self.store.trash(&place)?;
                     ledger.items.remove(&path);
+                    tell(Shift::Gone(place));
                 }
             }
         }
@@ -410,7 +456,7 @@ fn learn(ledger: &mut Ledger, path: String, id: String, item: &Item) {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
     use crate::application::cloud::Secret;
@@ -425,6 +471,9 @@ mod tests {
         open: BTreeSet<String>,
         /// How many steps there is time for.
         steps: Cell<usize>,
+        /// Where notes went, as `from>to`, or `from>` for one gone, and what
+        /// was in the notes folder then.
+        shifts: RefCell<Vec<(String, Vec<String>)>>,
     }
 
     impl Computer {
@@ -436,6 +485,7 @@ mod tests {
                 kept: Kept::default(),
                 open: BTreeSet::new(),
                 steps: Cell::new(usize::MAX),
+                shifts: RefCell::default(),
             };
             it.disk.create_folder_at("/n");
             for note in notes {
@@ -477,8 +527,14 @@ mod tests {
                 sum,
                 copy: "pc, 2026-12-28".to_owned(),
             };
-            syncing.run(scope, &|| {
-                self.steps.replace(self.steps.get().wrapping_sub(1)) == 0
+            let is_over = || self.steps.replace(self.steps.get().wrapping_sub(1)) == 0;
+            let way = |place: &Path| place.strip_prefix("/n").unwrap().display().to_string();
+            syncing.run(scope, &is_over, &|shift| {
+                let shift = match shift {
+                    Shift::Follows { from, to } => format!("{}>{}", way(&from), way(&to)),
+                    Shift::Gone(from) => format!("{}>", way(&from)),
+                };
+                self.shifts.borrow_mut().push((shift, self.tree()));
             })
         }
 
@@ -930,6 +986,55 @@ mod tests {
             two.tree()
                 .contains(&"a (pc, 2026-12-28).md=mine".to_owned())
         );
+    }
+
+    /// What was told while `computer` synced.
+    fn shifts(computer: &Computer, drive: &FakeDrive) -> Vec<String> {
+        computer.shifts.borrow_mut().clear();
+        computer.sync(drive).unwrap();
+        let shifts = computer.shifts.borrow();
+        shifts.iter().map(|(shift, _)| shift.clone()).collect()
+    }
+
+    #[test]
+    fn it_says_where_the_notes_go() {
+        let (one, two, drive) = two();
+        assert_eq!(shifts(&two, &drive), [""; 0]);
+        // Moved, in a folder of its own, and changed there too.
+        let rename = |from: &str, to: &str| {
+            let place = |path| Path::new("/n").join(path);
+            (&one.disk).rename(&place(from), &place(to)).unwrap();
+        };
+        rename("a.md", "z.md");
+        one.settle(&drive);
+        one.put("z.md=changed");
+        one.settle(&drive);
+        assert_eq!(shifts(&two, &drive), ["a.md>z.md", "a.md>"]);
+        // Said before it is there, and after it is not where it was.
+        let has = |tree: &[String], path: &str| tree.iter().any(|it| it.starts_with(path));
+        let told = two.shifts.borrow().clone();
+        assert!(!has(&told[0].1, "z.md") && has(&told[0].1, "a.md"));
+        assert!(has(&told[1].1, "z.md") && !has(&told[1].1, "a.md"));
+        // With a change here that was not sent, both stay.
+        rename("z.md", "y.md");
+        one.settle(&drive);
+        two.put("z.md=mine");
+        assert_eq!(shifts(&two, &drive), ["z.md>y.md"]);
+        one.sync(&drive).unwrap();
+        one.settle(&drive);
+        // One changed on both sides has a copy.
+        one.put("y.md=theirs");
+        one.settle(&drive);
+        two.put("y.md=mine");
+        let copy = "y.md>y (pc, 2026-12-28).md";
+        assert_eq!(shifts(&two, &drive), [copy]);
+        assert!(!has(&two.shifts.borrow()[0].1, "y (pc"));
+        // And one deleted there goes.
+        two.settle(&drive);
+        one.settle(&drive);
+        one.disk.remove("/n/y.md");
+        one.settle(&drive);
+        assert_eq!(shifts(&two, &drive), ["y.md>"]);
     }
 
     #[test]

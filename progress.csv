@@ -83,8 +83,8 @@ M17,tooling,"Google Cloud project: Drive API, desktop credential and sign-in scr
 M17,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",done,"0693553, 75302e5"
 M17,feature,"Send a note to Drive a few seconds after it is saved, and what was left once back online",FR-80,done,23d459a
 M17,feature,"Look for changes in Drive on opening and on focus, and update notes that are in no tab",FR-78,done,23d459a
-M17,feature,"A note changed on another computer cannot be edited until reloaded, keeping a copy of what was not sent",FR-79,done,
-M17,feature,"Folders, renames, moves and deleted notes are the same on every computer",FR-81,doing,23d459a
+M17,feature,"A note changed on another computer cannot be edited until reloaded, keeping a copy of what was not sent",FR-79,done,633f6ec
+M17,feature,"Folders, renames, moves and deleted notes are the same on every computer",FR-81,done,23d459a
 M17,feature,Send and receive the images of notes,"FR-80, FR-84",done,23d459a
 M17,feature,Cleaning unused images looks at Drive first,"FR-80, FR-88",to do,
 M17,tooling,"Security review of the whole sync, by an agent of its own, before any release has it","FR-77, NFR-10",to do,

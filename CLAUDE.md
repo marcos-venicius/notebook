@@ -334,6 +334,8 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   Drive. Each `OpenNote` keeps that in `Elsewhere`: `Changed` freezes it on the page
   (`page/lib/frozen.js`), and `Coming`, once the user asks for it, lets the sync treat it as one in no
   tab. Until it comes, saving is refused and the watcher leaves it alone.
+  What is known of a note by its path, such as that it is private, goes on with it through `Shift`,
+  which a sync tells before a note is somewhere and after it is no more.
 - **How the website is built**: `docs/` is csview's site adapted. `docs/lib/page.test.js` holds it to the
   app: version, shortcuts, palettes, fonts, translations. The note that writes itself is in the
   HTML whole; `docs/lib/writing.js` says what shows at each key and `docs/dom/demo.js` draws it. After

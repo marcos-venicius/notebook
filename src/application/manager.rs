@@ -183,6 +183,22 @@ impl<S: NoteStore> Desk<S> {
         Ok(pending)
     }
 
+    /// What is at `to`, or is about to be, is the note at `from` or a copy:
+    /// when that one is locked, this one is too. Says whether it changed.
+    pub fn carry_lock(&mut self, from: &Path, to: &Path) -> bool {
+        let carries = self.locked.contains(from) && !self.locked.contains(to);
+        if carries {
+            self.set_locked(to.to_owned(), true);
+        }
+        carries
+    }
+
+    /// There is no note at `place` any more: its lock goes, unless it is open
+    /// and may be saved there again. Says whether it changed.
+    pub fn drop_lock(&mut self, place: &Path) -> bool {
+        !self.files().iter().any(|open| open == place) && self.locked.remove(place)
+    }
+
     /// The text of the note at `path`, to be read only.
     #[must_use]
     pub fn peek(&self, path: &str) -> Option<String> {
@@ -677,6 +693,30 @@ mod tests {
         modify(&mut desk, 1);
         desk.delete("c.md").unwrap();
         assert_eq!(locked(&desk), ["c.md"], "it may be saved there again");
+    }
+
+    #[test]
+    fn a_lock_goes_on_with_what_a_sync_moves() {
+        let store = store(&["a.md", "b.md"]);
+        let mut desk = desk(&store);
+        let place = |path: &str| Path::new("/n").join(path);
+        assert!(!desk.carry_lock(&place("a.md"), &place("z.md")));
+        assert!(!desk.drop_lock(&place("a.md")));
+        lock(&mut desk, &["a.md"]);
+        assert!(desk.carry_lock(&place("a.md"), &place("b.md")));
+        assert_eq!(locked(&desk), ["a.md", "b.md"]);
+        // One that has it already, and shows, goes on showing.
+        open(&mut desk, &["b.md"]);
+        desk.tabs_mut().get_mut(1).unwrap().revealed = true;
+        assert!(!desk.carry_lock(&place("a.md"), &place("b.md")));
+        assert!(desk.tabs().get(1).unwrap().revealed);
+        assert!(desk.drop_lock(&place("a.md")));
+        assert_eq!(locked(&desk), ["b.md"]);
+        assert!(
+            !desk.drop_lock(&place("b.md")),
+            "it may be saved there again"
+        );
+        assert_eq!(locked(&desk), ["b.md"]);
     }
 
     #[test]

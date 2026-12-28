@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use super::drive::{Drive, Trouble};
 use super::ports::{Answer, Door, Method, NoteStore, Request, Store, Vault, Web};
-use super::syncing::{Ledger, Scope, Synced, Syncing};
+use super::syncing::{Ledger, Scope, Shift, Synced, Syncing};
 use crate::domain::sign_in::{Brought, SCOPE, brought, form, page};
 
 const TOKENS: &str = "https://oauth2.googleapis.com/token";
@@ -104,6 +104,8 @@ pub enum News {
     NotForgotten(String),
     /// How the notes stand, until they are synced.
     Notes(Standing),
+    /// A sync is moving notes here.
+    Shifted(Shift),
     /// The notes here and in Drive are the same, but for what this says.
     Synced(Synced),
     /// There is no more to do before closing.
@@ -281,11 +283,11 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
         let Some((scope, _)) = work.due.take() else {
             return;
         };
-        let mut result = self.try_sync(&scope, orders, work);
+        let mut result = self.try_sync(&scope, orders, tell, work);
         if result == Err(Trouble::SignedOut) {
             // The access no longer holds: with another, it may.
             work.access = None;
-            result = self.try_sync(&scope, orders, work);
+            result = self.try_sync(&scope, orders, tell, work);
         }
         if work.orders.borrow().iter().any(stops) {
             // What comes next says how the notes are.
@@ -318,6 +320,7 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
         &self,
         scope: &Scope,
         orders: &Receiver<Order>,
+        tell: &dyn Fn(News),
         work: &mut Work,
     ) -> Result<Synced, Trouble> {
         let access = match work.access.take() {
@@ -339,7 +342,7 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             held.extend(orders.try_iter());
             held.iter().any(stops)
         };
-        let result = syncing.run(scope, &is_over);
+        let result = syncing.run(scope, &is_over, &|shift| tell(News::Shifted(shift)));
         work.access = Some(access);
         result
     }
@@ -458,10 +461,11 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
 mod tests {
     use std::cell::Cell;
     use std::collections::BTreeSet;
+    use std::path::PathBuf;
     use std::sync::mpsc::channel;
 
     use super::*;
-    use crate::application::test_drive::{FakeDrive, error, sum};
+    use crate::application::test_drive::{FakeDrive, Stored, error, sum};
     use crate::application::test_support::{Kept, Memory};
 
     const GIVEN: &str = r#"{"access_token":"now","refresh_token":"always",
@@ -898,6 +902,25 @@ mod tests {
             assert!(start.elapsed() >= Duration::from_millis(120));
             assert_eq!(cloud.web.drive.tree(), ["a.md=1"]);
         }
+    }
+
+    #[test]
+    fn it_tells_where_the_notes_go_as_they_do() {
+        let cloud = whole();
+        told(&cloud, &[order(false)], 1);
+        let rename = |file: &mut Stored| "b.md".clone_into(&mut file.name);
+        cloud.web.drive.change("a.md", rename);
+        let (from, to) = (PathBuf::from("/n/a.md"), "/n/b.md".into());
+        let follows = Shift::Follows {
+            from: from.clone(),
+            to,
+        };
+        let expected = [
+            News::Shifted(follows),
+            News::Shifted(Shift::Gone(from)),
+            SAME,
+        ];
+        assert_eq!(told(&cloud, &[order(false)], 3), expected);
     }
 
     #[test]

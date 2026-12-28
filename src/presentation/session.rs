@@ -16,7 +16,7 @@ use crate::application::notes::{Elsewhere, OpenError, OpenNote, SaveError};
 use crate::application::ports::{Archive, ArchiveError, NoteStore, Store};
 use crate::application::settings::{Language, LanguageChoice, Settings, Theme};
 use crate::application::state::{Geometry, KeptTab, State, View};
-use crate::application::syncing::{Scope, Synced};
+use crate::application::syncing::{Scope, Shift, Synced};
 use crate::application::transfer::{Keep, Profile, inspect};
 use crate::domain::images::file_of;
 use crate::domain::link::{is_web_address, note_path};
@@ -572,6 +572,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             }
             News::Notes(standing) => return self.stand(standing),
             News::Synced(synced) => return self.compare(synced),
+            News::Shifted(shift) => return self.shift(&shift),
             News::Left => return self.leave(),
             News::NotConnected(why) => {
                 self.sync = Sync::Out;
@@ -629,6 +630,20 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             effects.extend(self.order_sync(true));
         }
         effects
+    }
+
+    /// A sync is moving a note: whether it is private goes on with it (FR-70).
+    fn shift(&mut self, shift: &Shift) -> Vec<Effect> {
+        let changed = match shift {
+            Shift::Follows { from, to } => self.desk.carry_lock(from, to),
+            Shift::Gone(place) => self.desk.drop_lock(place),
+        };
+        if !changed {
+            return Vec::new();
+        }
+        // Kept at once: closing in the middle of a sync must not show a note.
+        self.keep(true);
+        vec![self.whole_tree(), self.tabs()]
     }
 
     /// What to tell of the note in tab `id`, `taken` from its file.
@@ -2811,6 +2826,35 @@ mod tests {
         let effects = session.hear(synced(&[], None));
         assert_eq!(effects[1], alone(false, Some("changed")));
         assert!(effects.contains(&Effect::Tell(Reply::NotText { id: 1 })));
+    }
+
+    #[test]
+    fn a_private_note_moved_by_a_sync_stays_private() {
+        let store = Memory::default();
+        store.put("/notes/a.md", b"a");
+        store.put("/notes/b.md", b"b");
+        let mut session = on(&store);
+        let follows = || {
+            News::Shifted(Shift::Follows {
+                from: "/notes/a.md".into(),
+                to: "/notes/b.md".into(),
+            })
+        };
+        let gone = || News::Shifted(Shift::Gone("/notes/a.md".into()));
+        assert_eq!(session.hear(follows()), []);
+        assert_eq!(session.hear(gone()), []);
+        session.receive(lock("a.md", true));
+        session.receive(open("b.md"));
+        // One that was open is hidden at once.
+        let effects = session.hear(follows());
+        assert_eq!(
+            locks(&effects),
+            (vec!["a.md", "b.md"], vec!["b*".to_owned()])
+        );
+        let effects = session.hear(gone());
+        assert_eq!(locks(&effects), (vec!["b.md"], vec!["b*".to_owned()]));
+        let kept = session.memory.load().locked;
+        assert_eq!(kept, BTreeSet::from(["/notes/b.md".into()]));
     }
 
     #[test]

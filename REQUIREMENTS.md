@@ -742,6 +742,8 @@ person's own Drive.
   trash of Drive. Nothing is deleted for good.
   - A folder deleted on one side stays where there is something in it that is new, changed or not
     synced.
+  - A private note (FR-70) that is moved or renamed on another computer goes on private here, and so
+    does the copy of one that changed on both. Whether a note is private is not sent (FR-82).
 - **FR-82** **Private notes and settings**, in a second stage: which notes are private (FR-70), and the
   settings that an export has (FR-75). Until then, a private note is not private on another computer.
   Notes are kept in Drive as they are, readable to who has the account.
