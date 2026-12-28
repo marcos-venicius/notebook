@@ -38,6 +38,7 @@ M11,website,"Project website, like csview's: features, screenshots of the app an
 M11,website,A window at the top that writes a note by itself,FR-65,done,1fae178
 M11,website,"The app's themes and languages, to choose on the site, and images that react to the mouse",FR-66,done,1fae178
 M11,website,"SEO and sharing: description, structured data, robots.txt, sitemap and an Open Graph image",FR-67,done,1fae178
+M12,bug,Tabs that are not the current one show their borders,FR-73,done,11d7c4d
 M12,feature,A file icon for notes in the note manager,FR-68,done,11d7c4d
 M12,feature,"Enter in NORMAL, and Ctrl+Enter anywhere, check or uncheck a task",FR-69,done,11d7c4d
 M12,feature,"Keys in the note manager: a, d, r and D",FR-71,done,11d7c4d
@@ -52,7 +53,18 @@ M14,feature,Export the notes and the settings to one zip file,FR-75,done,c4d3cd6
 M14,feature,"Import an export, asking what to do with each file that differs",FR-76,done,c4d3cd6
 M14,website,"The site shows version 1.1.0, with exporting and importing","FR-64, NFR-09",done,c4d3cd6
 M14,feature,The settings show the version of Notebook,FR-43,done,c4d3cd6
-M15,feature,"A lock button in the tab strip makes a note private, or no longer so","FR-38, FR-70",done,
-M15,feature,"Holding Alt+L or a button shows a private note, and Alt+L hides it",FR-70,done,
-M15,feature,A private note hides by itself after five minutes unused,FR-70,done,
-M15,website,The site shows how private notes are shown now,FR-64,done,
+M15,feature,"A lock button in the tab strip makes a note private, or no longer so","FR-38, FR-70",done,f42cf18
+M15,feature,"Holding Alt+L or a button shows a private note, and Alt+L hides it",FR-70,done,f42cf18
+M15,feature,A private note hides by itself after five minutes unused,FR-70,done,f42cf18
+M15,website,The site shows how private notes are shown now,FR-64,done,f42cf18
+M16,docs,Decide where the client ID and secret stay and what to do with no keyring,"FR-77, NFR-10",to do,
+M16,tooling,"Google Cloud project: Drive API, desktop credential and sign-in screen published","FR-77, NFR-10",to do,
+M16,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",to do,
+M16,feature,"Send a note to Drive a few seconds after it is saved, and what was left once back online",FR-80,to do,
+M16,feature,"Look for changes in Drive on opening and on focus, and update notes that are in no tab",FR-78,to do,
+M16,feature,"A note changed on another computer cannot be edited until reloaded, keeping a copy of what was not sent",FR-79,to do,
+M16,feature,"Folders, renames, moves and deleted notes are the same on every computer",FR-81,to do,
+M16,docs,Help and README explain the sync and what it sends,"FR-77, NFR-06",to do,
+M16,website,The site shows the sync and has a privacy policy,"FR-64, FR-77",to do,
+M17,feature,Sync which notes are private,"FR-70, FR-82",to do,
+M17,feature,Sync the settings that an export has,"FR-75, FR-82",to do,

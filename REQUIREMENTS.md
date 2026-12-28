@@ -7,7 +7,7 @@ no switch between an editor and a preview. Linux only for now.
 The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
 family as `mark` and `csview`.
 
-What is still to be decided is in section 14.
+What is agreed but not built yet is in section 14, and what is still to be decided in section 15.
 
 ---
 
@@ -568,9 +568,55 @@ and every shortcut of section 10 work the same in both.
 - Split view (not in the MVP): each tab is one file
 - Themes other than the two Sereno ones
 - Windows and macOS
-- Sync, accounts and collaboration
+- Collaboration, accounts of our own, and sync with anything but Google Drive (section 14)
 - Images and formulas as formatted content (FR-12 keeps them intact)
 
-## 14. Open items
+## 14. Planned: sync with Google Drive
 
-None.
+**Nothing in this section is built yet.** It is what was agreed. Each requirement moves to the
+section it belongs to in the change that makes it true, and NFR-06, by which nothing leaves the
+machine, changes with the first of them.
+
+It is made for one person who uses Notebook on more than one computer, one at a time. It costs
+nothing to them or to the project, and has no server of ours: the notes go from the computer to the
+person's own Drive.
+
+- **FR-77** **Connecting.** Sync is off until the user connects a Google account in the settings, and
+  without it no request is made. The sign-in opens in the browser. Notebook asks only for access to
+  the files that it creates or that the user opens with it (the scope `drive.file`), never to the
+  whole Drive. Disconnecting stops the sync and leaves the notes where they are, here and in Drive.
+- **FR-78** **Checking.** Notebook looks for changes in Drive when it opens and when its window gets the
+  focus, in the background: notes can be edited meanwhile.
+  - A note that is in no tab, with nothing here left to send, is updated by itself.
+- **FR-79** **A note changed on another computer.** When a note in a tab has changed in Drive, that note,
+  and no other, cannot be edited until it is reloaded. A bar over it, as that of FR-34, says that it
+  changed on another computer and has a "Reload" button.
+  - When there is something here that was not sent, unsaved changes included, reloading first keeps
+    it as a copy beside the note, named after it, the computer and the day. Nothing written is lost
+    without a word.
+- **FR-80** **Sending.** Saving a note (FR-30) sends it a few seconds later, so that saving again and again
+  sends it once. What is not saved is not sent.
+  - Before it is sent, Notebook checks that the note has not changed in Drive since the last time. If
+    it has, it is not written over: FR-79 applies.
+  - With no connection, notes are edited and saved as always, and sent when it is back.
+  - Closing Notebook with something left to send waits a few seconds for it. What does not go then
+    goes the next time it opens.
+- **FR-81** **Folders, names and deleted notes.** New folders, and notes and folders renamed or moved,
+  are the same on every computer. A note deleted on another computer goes to the system's trash
+  here, unless it has something that was not sent, and then it stays. One deleted here goes to the
+  trash of Drive. Nothing is deleted for good.
+- **FR-82** **Private notes and settings**, in a second stage: which notes are private (FR-70), and the
+  settings that an export has (FR-75). Until then, a private note is not private on another computer.
+  Notes are kept in Drive as they are, readable to who has the account.
+- **NFR-10** **Credentials.** What gives access to a user's Drive is kept only on their computer, in the
+  system's keyring, and never in the repository, a log or an export. The sign-in uses PKCE. The
+  libraries for HTTPS and for the keyring need no system package beyond those Notebook already asks for.
+
+## 15. Open items
+
+- Before FR-77: where the client ID and the client secret of the project's Google app stay. Notebook is
+  built on each user's computer (NFR-04), so it needs them in the source. Google does not treat the
+  client secret of a desktop app as a secret, but the rule in `CLAUDE.md` against credentials in the
+  repository would need an exception for this pair. Recommended: keep them in the repository.
+- Before FR-77: what to do in a system with no keyring. Recommended: ask for the sign-in each time
+  Notebook opens, instead of writing the access to a file.
