@@ -3,7 +3,7 @@
 // there is none.
 
 import { blockAt } from "./code.js";
-import { nodesIn } from "./note.js";
+import { nodesIn, readBlocks } from "./note.js";
 
 /** The width of a tab, as Markdown counts it. */
 const TAB = 4;
@@ -137,6 +137,7 @@ class Rewrite {
 
 /** The items the selection is on, without those inside another of them. */
 function selectedItems(state) {
+  readBlocks(state, state.selection.ranges.at(-1).to);
   const items = new Map();
   for (const { from, to } of state.selection.ranges) {
     for (let pos = from; pos <= to; pos = state.doc.lineAt(pos).to + 1) {
@@ -276,13 +277,19 @@ export function renumber(transaction) {
     return [];
   }
   const rewrite = new Rewrite(state);
+  const numbered = (of, from, to) => {
+    if (nodesIn(of, "OrderedList", from, to).length > 0) {
+      readBlocks(of, to);
+    }
+    return nodesIn(of, "OrderedList", from, to);
+  };
   changes.iterChangedRanges((oldFrom, oldTo, from, to) => {
     const starts = new Map();
-    for (const list of nodesIn(startState, "OrderedList", oldFrom, oldTo)) {
+    for (const list of numbered(startState, oldFrom, oldTo)) {
       const first = partsOf(startState, list.firstChild).text;
       starts.set(changes.mapPos(list.from, 1), numberOf(first));
     }
-    for (const list of nodesIn(state, "OrderedList", from, to)) {
+    for (const list of numbered(state, from, to)) {
       let number = starts.get(list.from);
       for (const item of list.getChildren("ListItem")) {
         const { mark, text } = partsOf(state, item);

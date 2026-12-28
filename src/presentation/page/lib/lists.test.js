@@ -13,7 +13,8 @@ import {
   snap,
   toggleTask,
 } from "./lists.js";
-import { after, note, shown } from "./support.test.js";
+import { treeOf } from "./note.js";
+import { after, note, readingClock, shown } from "./support.test.js";
 
 const renumbering = EditorState.transactionFilter.of((transaction) => {
   const changes = transaction.docChanged ? renumber(transaction) : [];
@@ -39,6 +40,37 @@ test("Tab puts an item inside the one before it", () => {
     ["- a\n  - b\n  - c|", "- a\n  - b\n    - c|"],
     ["10. a\n11. b|", "10. a\n    1. b|"],
   ]);
+});
+
+test("an item takes along what is inside it, however little was read", (t) => {
+  const stopAfter = readingClock(t);
+  const inside = "\n  - c\n    d\n  - e\n\n    f\n\ntext\n\n- g";
+  const numbers = "\n8. b\n8. c\n   8. d\n      e\n\n   f\n\ntext\n\n1. g";
+  for (let steps = 1; steps < 40; steps++) {
+    stopAfter(steps);
+    const moved = inside.replace(/\n {2}/g, "\n    ");
+    check(indentItems, [[`- a\n- b|${inside}`, `- a\n  - b|${moved}`]]);
+    stopAfter(steps);
+    const wanted = "\n10. b\n11. c\n    8. d\n       e\n\n    f\n\ntext\n\n1. g";
+    check(
+      () => ({ changes: { from: 4, insert: "\n8. x" }, userEvent: "input" }),
+      [[`8. a|${numbers}`, `8. a|\n9. x${wanted}`]],
+    );
+    stopAfter(steps);
+    check(indentItems, [["> 1. a\n> 2. b|\n> 3. c", "> 1. a\n>    1. b|\n> 2. c"]]);
+  }
+});
+
+test("only a numbered list is read whole to be numbered", (t) => {
+  readingClock(t)(1);
+  const state = note(`- a|\n${"- b\n".repeat(500)}`);
+  const read = treeOf(state, 0).length;
+  assert.deepEqual(
+    renumber(state.update({ changes: { from: 3, insert: "\n- c" }, userEvent: "input" })),
+    [],
+  );
+  assert.equal(treeOf(state, 0).length, read);
+  assert.ok(read < state.doc.length);
 });
 
 test("Tab does nothing where there is nothing to go inside of", () => {

@@ -13,6 +13,11 @@ Versions follow [Semantic Versioning](https://semver.org):
 Work is recorded under `## Unreleased` as it lands. A release renames that heading to
 `## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
 
+## Unreleased
+
+- `Tab`, and a change to a numbered list, no longer leave behind what is inside an item. It happened now
+  and then, in a long note or with the computer busy.
+
 ## 2.0.1 — 2026-12-28
 
 - Installing takes one line in a terminal, with no clone, no Rust and nothing to build: `install.sh`

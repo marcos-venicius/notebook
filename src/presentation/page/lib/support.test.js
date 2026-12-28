@@ -31,3 +31,23 @@ export function after(text, change, extensions) {
   const spec = change(state);
   return spec && shown(state.update(spec).state);
 }
+
+/**
+ * The editor reads a note little by little, each time for so long. Gives what
+ * has the time of one of the next readings end after some steps of it.
+ * @param {import("node:test").TestContext} t
+ * @returns {(steps: number) => void}
+ */
+export function readingClock(t) {
+  let clock = 0;
+  let left = 0;
+  t.mock.method(Date, "now", () => {
+    left -= 1;
+    clock += left === 0 ? 1000 : 0;
+    return clock;
+  });
+  return (steps) => {
+    // The first look at the clock is where the reading starts.
+    left = steps + 1;
+  };
+}

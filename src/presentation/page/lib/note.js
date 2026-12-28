@@ -46,6 +46,27 @@ export function treeOf(state, upto) {
   return ensureSyntaxTree(state, upto, PATIENCE) ?? noteLanguage.parser.parse(state.sliceDoc());
 }
 
+/**
+ * Has the blocks that touch `upto` read whole, for who asks next. The editor
+ * reads a note little by little, and what was read may end inside a list. A
+ * block is whole once another starts after it. In a very long list this takes
+ * a while, so it is not for what is done at every key.
+ */
+export function readBlocks(state, upto) {
+  const { length } = state.doc;
+  const read = (to) => ensureSyntaxTree(state, to, Number.POSITIVE_INFINITY);
+  const lastBlock = (tree) => {
+    const cursor = tree.cursor();
+    cursor.lastChild();
+    return cursor.from;
+  };
+  // The length of a tree says nothing: it may be the note's in one cut short.
+  let to = upto;
+  while (lastBlock(read(to)) <= upto && to < length) {
+    to = Math.min(length, (to + 1) * 2);
+  }
+}
+
 /** Every node called `name` that touches `from` to `to`, outermost first. */
 export function nodesIn(state, name, from, to) {
   const found = [];
