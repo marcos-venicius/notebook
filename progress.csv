@@ -73,7 +73,7 @@ M16,docs,Help and README explain images,FR-83,done,29f89fb
 M16,website,The site shows images in notes,FR-64,done,29f89fb
 M16,website,"The site shows version 2.0.0, with new screenshots","FR-64, FR-67, NFR-09",done,
 M16,website,The site says that the sync with Google Drive is coming,FR-64,done,a2f8156
-M17,docs,Decide where the client ID and secret stay and what to do with no keyring,"FR-77, NFR-10",to do,
+M17,docs,Decide where the client ID and secret stay and what to do with no keyring,"FR-77, NFR-10",done,
 M17,tooling,"Google Cloud project: Drive API, desktop credential and sign-in screen published","FR-77, NFR-10",to do,
 M17,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",to do,
 M17,feature,"Send a note to Drive a few seconds after it is saved, and what was left once back online",FR-80,to do,

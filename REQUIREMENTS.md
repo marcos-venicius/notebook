@@ -689,12 +689,13 @@ person's own Drive.
 - **NFR-10** **Credentials.** What gives access to a user's Drive is kept only on their computer, in the
   system's keyring, and never in the repository, a log or an export. The sign-in uses PKCE. The
   libraries for HTTPS and for the keyring need no system package beyond those Notebook already asks for.
+  - The client ID and the client secret of the project's Google app are not a user's, and stay in a JSON
+    file in the repository, since Notebook is built on each user's computer (NFR-04). Google does not
+    treat the secret of a desktop app as one: by itself it gives access to no one's Drive.
+  - Where there is no keyring, or it stays locked, nothing is written to a file in its place: sync works,
+    and the sign-in is asked for each time Notebook opens. The settings say why, and that installing a
+    keyring avoids it.
 
 ## 15. Open items
 
-- Before FR-77: where the client ID and the client secret of the project's Google app stay. Notebook is
-  built on each user's computer (NFR-04), so it needs them in the source. Google does not treat the
-  client secret of a desktop app as a secret, but the rule in `CLAUDE.md` against credentials in the
-  repository would need an exception for this pair. Recommended: keep them in the repository.
-- Before FR-77: what to do in a system with no keyring. Recommended: ask for the sign-in each time
-  Notebook opens, instead of writing the access to a file.
+None now.

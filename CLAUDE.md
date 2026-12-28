@@ -35,7 +35,9 @@ Portuguese in the repository is in the pt-BR translation files of the app's UI s
 website (`docs/i18n/`), each with an en-US twin keyed alike.
 
 **The repository is public.** Nothing private goes into it: no link that only the user can open
-(artifacts, private documents, boards), no credential, no personal data.
+(artifacts, private documents, boards), no credential, no personal data. The one exception is
+the JSON file with the client ID and secret of the project's Google app (NFR-10), which is no secret
+in a desktop app. What gives access to a user's Drive never goes in.
 
 **Git belongs to the user.** Never run a git command that writes (`commit`, `push`,
 `merge`, `rebase`, `reset`, `tag`, `stash`, `branch -d`, `--amend`, `--force`) unless the
