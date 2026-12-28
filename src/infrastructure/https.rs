@@ -6,7 +6,7 @@ use gio::glib::translate::IntoGlib;
 use soup::prelude::SessionExt;
 use soup::{Message, Session};
 
-use crate::application::ports::{Answer, Request, Web};
+use crate::application::ports::{Answer, Method, Request, Web};
 
 /// How long the other side may stay silent, in seconds.
 const PATIENCE: u32 = 30;
@@ -25,19 +25,18 @@ impl Default for Https {
 
 impl Web for Https {
     fn send(&self, request: &Request) -> Result<Answer, String> {
-        let method = if request.form.is_some() {
-            "POST"
-        } else {
-            "GET"
+        let method = match request.method {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Patch => "PATCH",
         };
         let message =
             Message::new(method, request.address).map_err(|_| request.address.to_owned())?;
         if let (Some(access), Some(headers)) = (request.access, message.request_headers()) {
             headers.append("Authorization", &format!("Bearer {}", access.0));
         }
-        if let Some(form) = request.form {
-            let body = Bytes::from(form.as_bytes());
-            let kind = "application/x-www-form-urlencoded";
+        if let Some((kind, body)) = request.body {
+            let body = Bytes::from(body);
             message.set_request_body_from_bytes(Some(kind), Some(&body));
         }
         let body = self.0.send_and_read(&message, Cancellable::NONE);
@@ -84,9 +83,10 @@ mod tests {
     fn it_asks_with_the_access_to_the_account() {
         let (address, told) = place("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n\u{e9}");
         let request = Request {
+            method: Method::Get,
             address: &address,
             access: Some(&Secret("abc".to_owned())),
-            form: None,
+            body: None,
         };
         let body = "\u{e9}".as_bytes().to_vec();
         assert_eq!(
@@ -102,9 +102,10 @@ mod tests {
     fn it_sends_a_form() {
         let (address, told) = place("HTTP/1.1 400 Bad\r\nContent-Length: 1\r\n\r\nx");
         let request = Request {
+            method: Method::Post,
             address: &address,
             access: None,
-            form: Some("a=1&b=2"),
+            body: Some(("text/odd", b"a=1&b=2")),
         };
         let body = b"x".to_vec();
         assert_eq!(
@@ -113,7 +114,7 @@ mod tests {
         );
         let told = told.join().unwrap();
         assert!(told.starts_with("POST /a?b=c HTTP/1.1\r\n"), "{told}");
-        let kind = "\r\nContent-Type: application/x-www-form-urlencoded\r\n";
+        let kind = "\r\nContent-Type: text/odd\r\n";
         assert!(told.contains(kind), "{told}");
         assert!(told.ends_with("\r\n\r\na=1&b=2"), "{told}");
         assert!(!told.contains("Authorization"), "{told}");
@@ -125,11 +126,26 @@ mod tests {
         assert_eq!(https.0.timeout(), PATIENCE);
         for address in ["http://127.0.0.1:1/", "nowhere"] {
             let request = Request {
+                method: Method::Patch,
                 address,
                 access: None,
-                form: None,
+                body: None,
             };
             assert_ne!(https.send(&request).unwrap_err(), "");
         }
+    }
+
+    #[test]
+    fn it_changes_what_is_there() {
+        let (address, told) = place("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        let request = Request {
+            method: Method::Patch,
+            address: &address,
+            access: None,
+            body: Some(("text/odd", b"")),
+        };
+        assert!(Https::default().send(&request).is_ok());
+        let told = told.join().unwrap();
+        assert!(told.starts_with("PATCH /a?b=c HTTP/1.1\r\n"), "{told}");
     }
 }

@@ -30,3 +30,24 @@ export function syncView({ state, email, kept, problem, reason }) {
     buttons: ACTIONS[state].map(([key, type]) => ({ key, type })),
   };
 }
+
+/**
+ * What the cloud in the top bar says, or null for none: it shows only while the notes here and
+ * in Drive are not the same.
+ *
+ * @param {string?} state how the sync is, as `syncView` takes it
+ * @param {{state: string, reason: string?}} standing how the notes are, as Rust tells it
+ */
+export function cloudView(state, standing) {
+  if (state === "again") {
+    return { key: "sync.cloud.again", values: {}, isProblem: true };
+  }
+  if (state !== "on" || standing.state === "same") {
+    return null;
+  }
+  return {
+    key: `sync.cloud.${standing.state}`,
+    values: { reason: standing.reason },
+    isProblem: standing.state !== "sending",
+  };
+}

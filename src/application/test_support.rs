@@ -98,11 +98,12 @@ impl NoteStore for &Memory {
 
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         self.check()?;
-        self.put(path.to_str().unwrap(), bytes);
+        self.put(self.real(path).to_str().unwrap(), bytes);
         Ok(())
     }
 
     fn exists(&self, path: &Path) -> bool {
+        let path = &self.real(path);
         self.files.borrow().contains_key(path) || self.folders.borrow().contains(path)
     }
 
@@ -112,10 +113,11 @@ impl NoteStore for &Memory {
 
     fn real(&self, path: &Path) -> PathBuf {
         let links = self.links.borrow();
-        links
-            .iter()
-            .find_map(|(link, to)| moved(path, link, to))
-            .unwrap_or_else(|| path.to_owned())
+        let mut real = path.to_owned();
+        while let Some(to) = links.iter().find_map(|(link, to)| moved(&real, link, to)) {
+            real = to;
+        }
+        real
     }
 
     fn list(&self, path: &Path) -> io::Result<Vec<Listed>> {

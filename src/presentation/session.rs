@@ -7,14 +7,16 @@ use std::path::{Path, PathBuf};
 use super::i18n::Strings;
 use super::ipc::{Conflict, EntryView, Errand, Message, Named, Reply, TabRead, TabView};
 use super::protocol::Places;
-use crate::application::cloud::{News, Order, Why};
-use crate::application::desk::{Closed, Closing, Desk, Opened};
+use crate::application::cloud::{News, Order, Standing, Why};
+use crate::application::desk::{Choice, Closed, Closing, Desk, Opened};
+use crate::application::drive::Trouble;
 use crate::application::images::{NotBrought, NotCleaned};
 use crate::application::manager::{Entry, Moved, Refusal};
 use crate::application::notes::{OpenError, OpenNote, SaveError};
 use crate::application::ports::{Archive, ArchiveError, NoteStore, Store};
 use crate::application::settings::{Language, LanguageChoice, Settings, Theme};
 use crate::application::state::{Geometry, KeptTab, State, View};
+use crate::application::syncing::Scope;
 use crate::application::transfer::{Keep, Profile, inspect};
 use crate::domain::images::file_of;
 use crate::domain::link::{is_web_address, note_path};
@@ -43,6 +45,9 @@ pub enum Effect {
     Download(String, Errand),
     /// Have this done about the user's Google account (FR-77).
     Cloud(Order),
+    /// Hide the window, and close Notebook in a few seconds or once told to
+    /// (FR-80).
+    Linger,
     /// Close Notebook.
     Exit,
 }
@@ -106,6 +111,16 @@ pub struct Session<S, C, M, A> {
     /// on screen is not worth keeping.
     restored: bool,
     sync: Sync,
+    outgoing: Outgoing,
+}
+
+/// What is still to go to Drive.
+#[derive(Debug, Default)]
+struct Outgoing {
+    /// Whether something here is not there yet.
+    unsent: bool,
+    /// Whether the user closed Notebook, which waits for it.
+    leaving: bool,
 }
 
 impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C, M, A> {
@@ -145,6 +160,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             views: HashMap::new(),
             restored: false,
             sync: Sync::Absent,
+            outgoing: Outgoing::default(),
         }
     }
 
@@ -204,7 +220,22 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
 
     /// Does what the page asks.
     pub fn receive(&mut self, message: Message) -> Vec<Effect> {
-        let effects = match message {
+        let changes = matches!(
+            message,
+            Message::UseFolder { .. }
+                | Message::Create { .. }
+                | Message::Rename { .. }
+                | Message::Move { .. }
+                | Message::Delete { .. }
+                | Message::Save { .. }
+                | Message::CloseAnswer {
+                    choice: Choice::Save,
+                    ..
+                }
+                | Message::CleanUnused { .. }
+                | Message::ImportAnswer { .. }
+        );
+        let mut effects = match message {
             Message::Ready => {
                 let mut effects = vec![self.told_settings(&self.settings.load(), None)];
                 if self.settled {
@@ -245,6 +276,65 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             _ => Vec::new(),
         };
         self.keep(false);
+        if changes {
+            effects.extend(self.order_sync(true));
+        }
+        self.leave_after(effects)
+    }
+
+    /// Has the notes synced: in a moment when something changed here, which
+    /// may change again, and now to look for what changed in Drive.
+    fn order_sync(&mut self, changed: bool) -> Option<Effect> {
+        if !self.settled || !matches!(self.sync, Sync::In { .. }) {
+            return None;
+        }
+        self.outgoing.unsent |= changed;
+        let folder = self.desk.folder();
+        let paths = self.desk.tabs().iter().filter_map(|it| it.content.path());
+        let inside = paths.filter_map(|path| path.strip_prefix(folder).ok()?.to_str());
+        Some(Effect::Cloud(Order::Sync {
+            scope: Scope {
+                account: self.state.account.clone().unwrap_or_default(),
+                folder: folder.to_owned(),
+                open: inside.map(str::to_owned).collect(),
+            },
+            soon: changed,
+        }))
+    }
+
+    /// The `effects`, where closing waits for what is still to be sent.
+    fn leave_after(&mut self, mut effects: Vec<Effect>) -> Vec<Effect> {
+        if self.outgoing.unsent && effects.contains(&Effect::Exit) {
+            effects.retain(|it| *it != Effect::Exit);
+            effects.extend([Effect::Cloud(Order::Leave), Effect::Linger]);
+            self.outgoing.leaving = true;
+        }
+        effects
+    }
+
+    /// Everything was sent, or there is no more time for it.
+    #[must_use]
+    pub fn leave(&self) -> Vec<Effect> {
+        if self.outgoing.leaving {
+            vec![Effect::Exit]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The user opened Notebook again before it closed.
+    pub const fn stay(&mut self) {
+        self.outgoing.leaving = false;
+    }
+
+    /// The window got the focus: something may have changed on disk or, on
+    /// another computer, in Drive (FR-78).
+    pub fn return_to(&mut self) -> Vec<Effect> {
+        let mut effects = self.look_at_all();
+        // What is still to be sent has its time.
+        if !self.outgoing.unsent {
+            effects.extend(self.order_sync(false));
+        }
         effects
     }
 
@@ -449,6 +539,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             Message::CancelConnect => vec![Effect::Cloud(Order::Cancel)],
             Message::Disconnect if self.state.account.take().is_some() => {
                 self.sync = Sync::Out;
+                self.outgoing.unsent = false;
                 self.keep(true);
                 vec![self.told_sync(None, None), Effect::Cloud(Order::Disconnect)]
             }
@@ -466,13 +557,19 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             News::Access(here) => {
                 if !here && self.sync != Sync::Waiting {
                     self.sync = Sync::Out;
+                    self.outgoing.unsent = false;
                 }
             }
             News::Connected { email, kept } => {
                 self.sync = Sync::In { kept };
                 self.state.account = Some(email);
                 self.keep(true);
+                let mut effects = vec![self.told_sync(None, None)];
+                effects.extend(self.order_sync(false));
+                return effects;
             }
+            News::Notes(standing) => return self.stand(standing),
+            News::Left => return self.leave(),
             News::NotConnected(why) => {
                 self.sync = Sync::Out;
                 (problem, reason) = match why {
@@ -487,6 +584,26 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             }
         }
         vec![self.told_sync(problem, reason)]
+    }
+
+    /// Says how the notes here and in Drive are.
+    fn stand(&mut self, standing: Standing) -> Vec<Effect> {
+        // One disconnected meanwhile has nothing to say.
+        if !matches!(self.sync, Sync::In { .. }) {
+            return Vec::new();
+        }
+        let (state, reason) = match standing {
+            Standing::Same => {
+                self.outgoing.unsent = false;
+                ("same", None)
+            }
+            Standing::Sending => ("sending", None),
+            Standing::Stopped(Trouble::Offline(_)) => ("offline", None),
+            Standing::Stopped(Trouble::Full) => ("full", None),
+            Standing::Stopped(Trouble::Failed(reason)) => ("stopped", Some(reason)),
+            Standing::Stopped(Trouble::Busy | Trouble::SignedOut) => ("busy", None),
+        };
+        vec![Effect::Tell(Reply::Standing { state, reason })]
     }
 
     fn told_sync(&self, problem: Option<&'static str>, reason: Option<String>) -> Effect {
@@ -516,7 +633,9 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             return vec![self.told_sync(None, None)];
         }
         self.sync = Sync::In { kept: true };
-        vec![self.told_sync(None, None), Effect::Cloud(Order::Look)]
+        let mut effects = vec![self.told_sync(None, None), Effect::Cloud(Order::Look)];
+        effects.extend(self.order_sync(false));
+        effects
     }
 
     /// Brings in the image `files`, for `errand` (FR-86, FR-87).
@@ -614,7 +733,8 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
     /// The window was asked to close.
     pub fn close(&mut self) -> Vec<Effect> {
         let closed = self.desk.close(Closing::App);
-        self.after(closed)
+        let effects = self.after(closed);
+        self.leave_after(effects)
     }
 
     /// Exports to the file `to`, which the user picked (FR-75).
@@ -659,6 +779,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 let arriving = Arriving { from, profile };
                 effects.extend(self.bring_in(&arriving, &HashMap::new()));
                 self.keep(false);
+                effects.extend(self.order_sync(true));
             }
             Ok(files) => {
                 self.arriving = Some(Arriving { from, profile });
@@ -2461,6 +2582,38 @@ mod tests {
 
     const ANA: &str = "ana@example.com";
 
+    fn ordered(open: &[&str], soon: bool) -> Effect {
+        Effect::Cloud(Order::Sync {
+            scope: Scope {
+                account: ANA.to_owned(),
+                folder: "/notes".into(),
+                open: open.iter().map(|&it| it.to_owned()).collect(),
+            },
+            soon,
+        })
+    }
+
+    /// The order to sync with these notes in tabs.
+    fn sync_now(open: &[&str]) -> Effect {
+        ordered(open, false)
+    }
+
+    fn sync_soon(open: &[&str]) -> Effect {
+        ordered(open, true)
+    }
+
+    /// A session with an account connected, open.
+    fn on(store: &Memory) -> Test<'_> {
+        let mut session = syncing(store, Some(ANA));
+        assert!(session.receive(Message::Ready).contains(&sync_now(&[])));
+        session
+    }
+
+    fn standing(state: &'static str, reason: Option<&str>) -> Vec<Effect> {
+        let reason = reason.map(str::to_owned);
+        vec![Effect::Tell(Reply::Standing { state, reason })]
+    }
+
     #[test]
     fn a_notebook_with_no_sync_says_nothing_of_it() {
         let store = Memory::default();
@@ -2494,7 +2647,7 @@ mod tests {
         );
         assert_eq!(
             session.hear(connected(ANA, true)),
-            [Effect::Tell(sync("on", Some(ANA)))]
+            [Effect::Tell(sync("on", Some(ANA))), sync_now(&[])]
         );
         assert_eq!(session.memory.load().account.as_deref(), Some(ANA));
         assert_eq!(
@@ -2586,5 +2739,181 @@ mod tests {
             panic!("{effects:?}");
         };
         assert_eq!((state, kept), ("on", false));
+    }
+
+    #[test]
+    fn what_changes_the_notes_syncs_them_in_a_moment() {
+        let store = Memory::default();
+        store.put("/notes/A/a.md", b"a");
+        store.put("/else/b.md", b"b");
+        let mut session = on(&store);
+        let path = || "A/a.md".to_owned();
+        for message in [
+            Message::Create {
+                parent: String::new(),
+                name: "c".to_owned(),
+                folder: false,
+            },
+            Message::Rename {
+                path: "c.md".to_owned(),
+                name: "d".to_owned(),
+                replace: false,
+            },
+            Message::Move {
+                path: "d.md".to_owned(),
+                parent: "A".to_owned(),
+                replace: false,
+            },
+            Message::Delete {
+                path: "A/d.md".to_owned(),
+            },
+            Message::CleanUnused { texts: Vec::new() },
+            Message::ImportAnswer { choices: None },
+        ] {
+            let effects = session.receive(message);
+            let last = effects.last().unwrap();
+            assert!(matches!(
+                last,
+                Effect::Cloud(Order::Sync { soon: true, .. })
+            ));
+        }
+        for message in [
+            Message::OpenNote { path: path() },
+            Message::Preview { path: path() },
+            Message::NewTab,
+        ] {
+            let effects = session.receive(message);
+            assert!(!effects.iter().any(|it| matches!(it, Effect::Cloud(_))));
+        }
+        let text = "b".to_owned();
+        let id = session
+            .desk
+            .tabs()
+            .iter()
+            .find(|it| it.content.path().is_some());
+        let id = id.unwrap().id();
+        let effects = session.receive(Message::Save { id, text });
+        assert_eq!(effects.last(), Some(&sync_soon(&["A/a.md"])));
+        let elsewhere = "/moved".to_owned();
+        let effects = session.receive(Message::UseFolder { folder: elsewhere });
+        let Some(Effect::Cloud(Order::Sync { scope, .. })) = effects.last() else {
+            panic!("{effects:?}");
+        };
+        // A note that is not in the notes folder is none of the sync's.
+        assert_eq!(
+            (scope.folder.to_str(), scope.open.len()),
+            (Some("/moved"), 0)
+        );
+    }
+
+    #[test]
+    fn an_import_syncs_what_it_brought() {
+        let store = Memory::default();
+        let mut session = on(&store);
+        let parcel = Parcel::of(&[("a.md", "a")]);
+        session
+            .archive
+            .kept
+            .borrow_mut()
+            .insert("/a.zip".into(), parcel);
+        let effects = session.import_from("/a.zip".into());
+        assert_eq!(effects.last(), Some(&sync_soon(&[])));
+    }
+
+    #[test]
+    fn coming_back_to_the_window_looks_at_drive() {
+        let store = Memory::default();
+        assert_eq!(syncing(&store, None).return_to(), []);
+        let mut session = on(&store);
+        assert_eq!(session.return_to(), [sync_now(&[])]);
+        // What waits to be sent is not hurried.
+        session.receive(Message::Save {
+            id: 1,
+            text: "a".to_owned(),
+        });
+        let is_cloud = |it: &Effect| matches!(it, Effect::Cloud(_));
+        assert!(!session.return_to().iter().any(is_cloud));
+        assert_eq!(
+            session.hear(News::Notes(Standing::Same)),
+            standing("same", None)
+        );
+        assert!(session.return_to().iter().any(is_cloud));
+    }
+
+    #[test]
+    fn it_says_how_the_notes_stand() {
+        let store = Memory::default();
+        let mut session = on(&store);
+        let failed = || Trouble::Failed("why".to_owned());
+        for (it, state, reason) in [
+            (Standing::Sending, "sending", None),
+            (
+                Standing::Stopped(Trouble::Offline("x".to_owned())),
+                "offline",
+                None,
+            ),
+            (Standing::Stopped(Trouble::Busy), "busy", None),
+            (Standing::Stopped(Trouble::Full), "full", None),
+            (Standing::Stopped(failed()), "stopped", Some("why")),
+            (Standing::Same, "same", None),
+        ] {
+            assert_eq!(session.hear(News::Notes(it)), standing(state, reason));
+        }
+        session.receive(Message::Disconnect);
+        assert_eq!(session.hear(News::Notes(Standing::Sending)), []);
+    }
+
+    #[test]
+    fn closing_waits_for_what_is_still_to_be_sent() {
+        let store = Memory::default();
+        let save = |session: &mut Test| {
+            session.receive(Message::Save {
+                id: 1,
+                text: "a".to_owned(),
+            })
+        };
+        let waits = [Effect::Cloud(Order::Leave), Effect::Linger];
+        let mut session = on(&store);
+        assert_eq!(session.close(), [Effect::Exit]);
+        save(&mut session);
+        // Nothing closes by itself.
+        assert_eq!(session.hear(News::Left), []);
+        assert_eq!(session.close(), waits);
+        assert_eq!(session.hear(News::Left), [Effect::Exit]);
+        assert_eq!(session.leave(), [Effect::Exit]);
+        // Opened again before that, it stays.
+        session.stay();
+        assert_eq!(session.leave(), []);
+        session.hear(News::Notes(Standing::Same));
+        assert_eq!(session.close(), [Effect::Exit]);
+        // With no account any more, there is nothing to wait for.
+        save(&mut session);
+        session.hear(News::Access(false));
+        assert_eq!(session.close(), [Effect::Exit]);
+        let mut session = on(&store);
+        save(&mut session);
+        session.receive(Message::Disconnect);
+        assert_eq!(session.close(), [Effect::Exit]);
+        // Saving as it closes counts too.
+        let mut session = on(&store);
+        session.receive(modified(1));
+        session.close();
+        let effects = session.receive(Message::CloseAnswer {
+            choice: Choice::Save,
+            texts: vec![Text {
+                id: 1,
+                text: "b".to_owned(),
+            }],
+        });
+        assert!(effects.ends_with(&waits), "{effects:?}");
+        assert!(!effects.contains(&Effect::Exit));
+        let mut session = on(&store);
+        session.receive(modified(1));
+        session.close();
+        let effects = session.receive(Message::CloseAnswer {
+            choice: Choice::Discard,
+            texts: Vec::new(),
+        });
+        assert!(effects.contains(&Effect::Exit), "{effects:?}");
     }
 }

@@ -306,6 +306,15 @@ pub enum Reply {
         /// What the system said about it.
         reason: Option<String>,
     },
+    /// How the notes here and in Drive are, with an account connected (FR-77).
+    Standing {
+        /// `"same"`, `"sending"`, or what keeps them from being the same:
+        /// `"offline"`, `"busy"` when Drive does not answer as it should,
+        /// `"full"` when it has no more room, or `"stopped"`.
+        state: &'static str,
+        /// What the system said about it.
+        reason: Option<String>,
+    },
     /// Everything goes back to how it was on screen (FR-56).
     Restored {
         /// Whether notes take the whole width of the window (FR-60).

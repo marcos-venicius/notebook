@@ -8,4 +8,5 @@ pub mod names;
 pub mod note_text;
 pub mod places;
 pub mod sign_in;
+pub mod sync;
 pub mod tabs;

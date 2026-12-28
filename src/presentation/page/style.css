@@ -262,6 +262,16 @@ button:focus-visible {
   stroke-linejoin: round;
 }
 
+/* Shows only while something is not in Drive (FR-77), struck out when that is a problem. */
+#sync-cloud.problem {
+  color: var(--warning);
+}
+
+#sync-cloud[hidden],
+#sync-cloud:not(.problem) .struck {
+  display: none;
+}
+
 /* Open while the note on screen is not private, shut in color when it is (FR-70). */
 #lock-toggle.locked {
   color: var(--accent);

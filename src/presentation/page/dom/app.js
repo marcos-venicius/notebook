@@ -6,6 +6,7 @@ import { translator } from "../lib/i18n.js";
 import { isForRust } from "../lib/images.js";
 import { lockStep, revealStep, Uses } from "../lib/private.js";
 import { actionOf, keysOf } from "../lib/shortcuts.js";
+import { cloudView } from "../lib/sync.js";
 import { outcome } from "../lib/transfer.js";
 import { cleaned, unusedQuestion } from "../lib/unused.js";
 import { wordsIn } from "../lib/words.js";
@@ -289,6 +290,23 @@ function fail(id, text) {
   }
 }
 
+/** What the cloud in the top bar is drawn from, as last told. */
+const clouds = { sync: "off", standing: { state: "same", reason: null } };
+
+/** The cloud in the top bar, with what is `told` anew. */
+function drawCloud(told = {}) {
+  Object.assign(clouds, told);
+  const cloud = cloudView(clouds.sync, clouds.standing);
+  const button = $("sync-cloud");
+  button.hidden = cloud === null;
+  if (cloud) {
+    const label = translate(cloud.key, cloud.values);
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.classList.toggle("problem", cloud.isProblem);
+  }
+}
+
 const replies = {
   settings({ language, chosen, theme, helix, strings }) {
     const root = document.documentElement;
@@ -304,6 +322,7 @@ const replies = {
       root.lang = language;
       putTexts();
       settings.drawSync();
+      drawCloud();
       if (active) {
         // The tabs, which are drawn again, come right after.
         manager.draw();
@@ -321,7 +340,11 @@ const replies = {
     kept = view;
   },
   welcome: ({ folder }) => welcome.show(folder),
-  sync: (sync) => settings.drawSync(sync),
+  sync(sync) {
+    settings.drawSync(sync);
+    drawCloud({ sync: sync.state });
+  },
+  standing: (standing) => drawCloud({ standing }),
   no_folder: ({ reason }) => (settings.open ? settings : welcome).refuse(reason),
   tree({ folder, entries }) {
     welcome.hide();
@@ -485,6 +508,7 @@ $("wide-toggle").addEventListener("click", () => {
 });
 $("help-open").addEventListener("click", actions.help);
 $("settings-open").addEventListener("click", actions.settings);
+$("sync-cloud").addEventListener("click", actions.settings);
 
 /** The wheel left over from the last turn. */
 let rest = 0;

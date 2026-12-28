@@ -16,7 +16,7 @@ use gtk::prelude::{FileChooserExt, GtkWindowExt, NativeDialogExt};
 use gtk::{Clipboard, FileChooserAction, FileChooserNative, FileFilter, ResponseType};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::platform::unix::WindowExtUnix;
 use tao::window::{Window, WindowBuilder};
 use webkit2gtk::{DownloadExt, WebViewExt};
@@ -38,6 +38,9 @@ const DEFAULT_SIZE: (f64, f64) = (1200.0, 800.0);
 /// How long the window waits hidden for the page before it is shown anyway,
 /// so that a page that never answers still leaves a window to close.
 const REVEAL_ANYWAY: Duration = Duration::from_secs(5);
+
+/// How long closing waits for the notes that are still to be sent (FR-80).
+const TIME_TO_SEND: Duration = Duration::from_secs(5);
 
 /// Tells of the files and folders it is given when they change on disk.
 pub trait Watch {
@@ -69,6 +72,8 @@ enum UserEvent {
     Changed(Vec<PathBuf>),
     Asked(String),
     Cloud(News),
+    /// Closing waited long enough.
+    Leave,
     ExportTo(PathBuf),
     ImportFrom(PathBuf),
     /// Files were dropped, at this place of the page.
@@ -106,21 +111,14 @@ pub fn run<
 ) -> Result<(), String> {
     let language = session.language();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    let window = WindowBuilder::new()
-        .with_title(Strings::new(language).text("app.name"))
-        .with_inner_size(LogicalSize::new(DEFAULT_SIZE.0, DEFAULT_SIZE.1))
-        .with_visible(false)
-        .build(&event_loop)
-        .map_err(|error| error.to_string())?;
-    if let Some(geometry) = session.window() {
-        bring_back(&window, geometry);
-    }
+    let window = make_window(&event_loop, language, session.window())?;
     let shell = protocol::shell(language, session.theme(), &protocol::nonce());
     let places = Arc::new(Mutex::new(session.places()));
     let images = (Arc::clone(&places), read_image);
     let webview = build_webview(&window, shell, images, event_loop.create_proxy())
         .map_err(|error| error.to_string())?;
-    reveal_late(event_loop.create_proxy());
+    // Shows the window after a while, whatever the page does.
+    later(event_loop.create_proxy(), REVEAL_ANYWAY, UserEvent::Reveal);
     let asked = event_loop.create_proxy();
     on_asked(Box::new(move |token| {
         asked.send_event(UserEvent::Asked(token)).ok();
@@ -152,6 +150,8 @@ pub fn run<
             }
             Event::UserEvent(UserEvent::Reveal) => vec![Effect::Reveal],
             Event::UserEvent(UserEvent::Asked(token)) => {
+                session.stay();
+                window.set_visible(true);
                 bring_forward(&window, &token);
                 return;
             }
@@ -160,7 +160,7 @@ pub fn run<
                 WindowEvent::CloseRequested => session.close(),
                 // For what the watcher cannot see, such as the file a link
                 // leads to.
-                WindowEvent::Focused(true) => session.look_at_all(),
+                WindowEvent::Focused(true) => session.return_to(),
                 _ => return,
             },
             _ => return,
@@ -196,6 +196,10 @@ pub fn run<
                     cloud(order);
                 }
             }
+            Effect::Linger => {
+                window.set_visible(false);
+                later(picks.clone(), TIME_TO_SEND, UserEvent::Leave);
+            }
             Effect::Exit => *control_flow = ControlFlow::Exit,
         };
         effects.into_iter().for_each(&mut carry_out);
@@ -211,6 +215,24 @@ pub fn run<
     })
 }
 
+/// The window, still hidden, with the size it had.
+fn make_window(
+    event_loop: &EventLoop<UserEvent>,
+    language: Language,
+    geometry: Option<Geometry>,
+) -> Result<Window, String> {
+    let window = WindowBuilder::new()
+        .with_title(Strings::new(language).text("app.name"))
+        .with_inner_size(LogicalSize::new(DEFAULT_SIZE.0, DEFAULT_SIZE.1))
+        .with_visible(false)
+        .build(event_loop)
+        .map_err(|error| error.to_string())?;
+    if let Some(geometry) = geometry {
+        bring_back(&window, geometry);
+    }
+    Ok(window)
+}
+
 /// What there is to do about an event from outside the page.
 fn hear<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive>(
     session: &mut Session<S, C, M, A>,
@@ -219,6 +241,7 @@ fn hear<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive>(
     match event {
         UserEvent::Changed(files) => session.look(&files),
         UserEvent::Cloud(news) => session.hear(news),
+        UserEvent::Leave => session.leave(),
         UserEvent::ExportTo(file) => session.export_to(&file),
         UserEvent::ImportFrom(file) => session.import_from(file),
         UserEvent::Dropped(files, (x, y)) => vec![Effect::Tell(Reply::Dropped { files, x, y })],
@@ -228,11 +251,11 @@ fn hear<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive>(
     }
 }
 
-/// Shows the window after a while, whatever the page does.
-fn reveal_late(proxy: EventLoopProxy<UserEvent>) {
+/// Has `event` happen after a `time`.
+fn later(proxy: EventLoopProxy<UserEvent>, time: Duration, event: UserEvent) {
     thread::spawn(move || {
-        thread::sleep(REVEAL_ANYWAY);
-        proxy.send_event(UserEvent::Reveal).ok();
+        thread::sleep(time);
+        proxy.send_event(event).ok();
     });
 }
 

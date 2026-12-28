@@ -10,15 +10,16 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
 
-use notebook::application::cloud::{Client, Cloud};
+use notebook::application::cloud::{Client, Cloud, Notes};
 use notebook::application::desk::Desk;
 use notebook::application::ports::{NoteStore, Store};
 use notebook::application::settings::{Language, Settings};
 use notebook::application::state::State;
+use notebook::application::syncing::Ledger;
 use notebook::infrastructure::https::Https;
 use notebook::infrastructure::instance::{self, Instance};
 use notebook::infrastructure::keyring::Keyring;
-use notebook::infrastructure::note_files::NoteFiles;
+use notebook::infrastructure::note_files::{NoteFiles, computer_and_day, sum};
 use notebook::infrastructure::sign_in_door::{Port, page_saying, proof};
 use notebook::infrastructure::toml_store::TomlStore;
 use notebook::infrastructure::watcher::Watcher;
@@ -46,9 +47,12 @@ fn watch(on_change: Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watch>> 
 /// How long the user has to sign in to their Google account.
 const TIME_TO_SIGN_IN: Duration = Duration::from_secs(600);
 
+/// How long after a note is saved it is sent (FR-80).
+const BEFORE_SENDING: Duration = Duration::from_secs(5);
+
 /// The user's Google account, on a thread of its own, for a binary built with
 /// what Notebook is to Google (NFR-10).
-fn cloud(farewell: String) -> MakeCloud {
+fn cloud(farewell: String, ledger: PathBuf) -> MakeCloud {
     Box::new(move |tell| {
         let client = Client::new(
             option_env!("NOTEBOOK_GOOGLE_CLIENT_ID"),
@@ -64,6 +68,13 @@ fn cloud(farewell: String) -> MakeCloud {
                 prove: proof,
                 patience: TIME_TO_SIGN_IN,
                 farewell,
+                notes: Notes {
+                    store: NoteFiles,
+                    ledger: TomlStore::<Ledger>::new(ledger),
+                    sum,
+                    copy: computer_and_day,
+                },
+                pause: BEFORE_SENDING,
             };
             cloud.run(&orders, &*tell);
         });
@@ -161,7 +172,10 @@ fn main() -> ExitCode {
     let desk = Desk::new(NoteFiles, folder, untitled);
     let memory = TomlStore::<State>::new(kept.join("state.toml"));
     let session = Session::new(desk, settings, memory, ZipFiles, system, home);
-    let cloud = cloud(page_saying(strings.text("sync.farewell")));
+    let cloud = cloud(
+        page_saying(strings.text("sync.farewell")),
+        kept.join("sync.toml"),
+    );
     match window::run(
         session,
         watch,

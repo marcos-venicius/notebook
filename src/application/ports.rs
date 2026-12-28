@@ -151,16 +151,28 @@ pub trait Archive {
     ) -> Result<(), ArchiveError>;
 }
 
-/// Something to ask of the internet: what is at `address` or, with a `form`,
-/// what it answers to that.
+/// What is wanted of an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// What is there.
+    Get,
+    /// To make something there.
+    Post,
+    /// To change what is there.
+    Patch,
+}
+
+/// Something to ask of the internet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Request<'a> {
+    /// What is wanted.
+    pub method: Method,
     /// Where.
     pub address: &'a str,
     /// The access to the user's account, where it is needed.
     pub access: Option<&'a Secret>,
-    /// What is sent.
-    pub form: Option<&'a str>,
+    /// What is sent, after what kind of thing it is.
+    pub body: Option<(&'a str, &'a [u8])>,
 }
 
 /// What the internet answered.
@@ -187,6 +199,12 @@ pub trait Web {
     ///
     /// When there is no answer, such as with no connection.
     fn send(&self, request: &Request) -> Result<Answer, String>;
+}
+
+impl<W: Web + ?Sized> Web for &W {
+    fn send(&self, request: &Request) -> Result<Answer, String> {
+        (**self).send(request)
+    }
 }
 
 /// Where the access to the user's account is kept: the system's keyring

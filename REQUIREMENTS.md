@@ -661,9 +661,10 @@ and every shortcut of section 10 work the same in both.
 
 ## 14. Planned: sync with Google Drive
 
-**Of this section, only connecting an account is built** (FR-77 up to where the notes go, and
-NFR-10), and no release has it: they are built with no credentials until the rest is done, and the
-sync has had a security review. It is what was agreed. Each requirement moves to the section it
+**Of this section, FR-79, the cleaning of images in Drive (FR-80) and FR-82 are not built.** Until
+FR-79 is, a note in a tab that changed in Drive stays as it is here until its tab is closed. No
+release has the sync: they are built with no credentials until the rest is done, and it has had a
+security review. It is what was agreed. Each requirement moves to the section it
 belongs to in the change that makes it true.
 
 It is made for one person who uses Notebook on more than one computer, one at a time. It costs
@@ -674,6 +675,9 @@ person's own Drive.
   without it no request is made. The sign-in opens in the browser. Notebook asks only for access to
   the files that it creates or that the user opens with it (the scope `drive.file`), never to the
   whole Drive. Disconnecting stops the sync and leaves the notes where they are, here and in Drive.
+  - So a file that the user puts in the folder of Drive by another way, such as Drive's website, is not
+    seen and does not come here. The settings say so while an account is connected, and the help will.
+    A note that Notebook sent and that is changed there does come.
   - The browser comes back to a port of this computer, open only during the sign-in, which only the
     answer to that sign-in gets through. The user has ten minutes, and can give up in the settings.
   - The button to sign in is the one of Google's branding guidelines, which the verification of the app
@@ -691,23 +695,33 @@ person's own Drive.
     note with different text, that of Drive keeps the name and the one here stays beside it as a copy,
     named as FR-79 says. Nothing is asked.
   - A small cloud in the top bar shows while there is something to send, no connection or a problem, and
-    its tooltip says which. With everything up to date there is none.
+    its tooltip says which. It is struck out when it is not only sending, and a click on it opens the
+    settings. With everything up to date there is none.
+  - What has a hidden name, or a name that could lead out of the notes folder, is not synced, and
+    neither is a link in the notes folder, nor what is reached through one.
+  - An account, a notes folder or a folder in Drive that is not the one of the last time is taken as a
+    first connection: nothing is deleted on either side. So is a notes folder with nothing in it, which
+    may be on a disk that is not there: the notes come back to it from Drive.
 - **FR-78** **Checking.** Notebook looks for changes in Drive when it opens and when its window gets the
   focus, in the background: notes can be edited meanwhile.
   - A note that is in no tab, with nothing here left to send, is updated by itself.
+  - What Drive lists is looked at again right before anything here is replaced or deleted, and so is what
+    is here. What does not come whole is not written.
 - **FR-79** **A note changed on another computer.** When a note in a tab has changed in Drive, that note,
   and no other, cannot be edited until it is reloaded. A bar over it, as that of FR-34, says that it
   changed on another computer and has a "Reload" button.
   - When there is something here that was not sent, unsaved changes included, reloading first keeps
     it as a copy beside the note, named after it, the computer and the day. Nothing written is lost
     without a word.
-- **FR-80** **Sending.** Saving a note (FR-30) sends it a few seconds later, so that saving again and again
+- **FR-80** **Sending.** Saving a note (FR-30) sends it five seconds later, so that saving again and again
   sends it once. What is not saved is not sent.
   - Before it is sent, Notebook checks that the note has not changed in Drive since the last time. If
     it has, it is not written over: FR-79 applies.
   - With no connection, notes are edited and saved as always, and sent when it is back.
-  - Closing Notebook with something left to send waits a few seconds for it. What does not go then
-    goes the next time it opens.
+    What did not go for any other reason is tried again too, every 30 seconds. One file that cannot go
+    does not keep the others from it.
+  - Closing Notebook with something left to send hides the window and waits up to five seconds for it.
+    What does not go then goes the next time it opens.
   - The images of `.images` (FR-84) are sent and received with the notes. They never change, so there
     is nothing in them to reload.
   - Cleaning unused images (FR-88) first gets what changed in Drive, since a note of another computer
@@ -717,6 +731,8 @@ person's own Drive.
   are the same on every computer. A note deleted on another computer goes to the system's trash
   here, unless it has something that was not sent, and then it stays. One deleted here goes to the
   trash of Drive. Nothing is deleted for good.
+  - A folder deleted on one side stays where there is something in it that is new, changed or not
+    synced.
 - **FR-82** **Private notes and settings**, in a second stage: which notes are private (FR-70), and the
   settings that an export has (FR-75). Until then, a private note is not private on another computer.
   Notes are kept in Drive as they are, readable to who has the account.

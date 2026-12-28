@@ -58,11 +58,7 @@ impl NoteStore for NoteFiles {
 
     fn mark(&self, bytes: &[u8]) -> (String, String) {
         let time = DateTime::now_utc().and_then(|now| now.format("%Y%m%dT%H%M%SZ"));
-        let code = Checksum::new(ChecksumType::Sha256).and_then(|mut sum| {
-            sum.update(bytes);
-            sum.string()
-        });
-        let code = code.unwrap_or_default().chars().take(8).collect();
+        let code = sum(bytes).chars().take(8).collect();
         (time.map(String::from).unwrap_or_default(), code)
     }
 
@@ -79,6 +75,24 @@ impl NoteStore for NoteFiles {
             .trash(gio::Cancellable::NONE)
             .map_err(|error| io::Error::other(error.message().to_owned()))
     }
+}
+
+/// The SHA-256 of `bytes`.
+#[must_use]
+pub fn sum(bytes: &[u8]) -> String {
+    let sum = Checksum::new(ChecksumType::Sha256).and_then(|mut sum| {
+        sum.update(bytes);
+        sum.string()
+    });
+    sum.unwrap_or_default()
+}
+
+/// This computer and today, for the name of a file.
+#[must_use]
+pub fn computer_and_day() -> String {
+    let day = DateTime::now_local().and_then(|now| now.format("%Y-%m-%d"));
+    let computer = gio::glib::host_name().replace('/', "-");
+    format!("{computer}, {}", day.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -176,5 +190,20 @@ mod tests {
         assert_eq!(fs::read(to.join("n.md"))?, b"n");
         assert!(!from.exists());
         Ok(())
+    }
+
+    #[test]
+    fn the_code_of_a_file_is_the_one_of_drive() {
+        let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(sum(b"abc"), expected);
+    }
+
+    #[test]
+    fn a_copy_says_the_computer_and_the_day() {
+        let text = computer_and_day();
+        let (computer, day) = text.rsplit_once(", ").unwrap();
+        assert!(!computer.is_empty() && !computer.contains('/'));
+        let parts: Vec<usize> = day.split('-').map(str::len).collect();
+        assert_eq!(parts, [4, 2, 2]);
     }
 }

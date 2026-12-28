@@ -2,20 +2,31 @@
 //! and forgetting it. It runs on a thread of its own, takes [`Order`]s and
 //! answers with [`News`].
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::fmt;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::ports::{Answer, Door, Request, Vault, Web};
+use super::drive::{Drive, Trouble};
+use super::ports::{Answer, Door, Method, NoteStore, Request, Store, Vault, Web};
+use super::syncing::{Ledger, Scope, Syncing};
 use crate::domain::sign_in::{Brought, SCOPE, brought, form, page};
 
 const TOKENS: &str = "https://oauth2.googleapis.com/token";
 const ABOUT: &str = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
 
+/// How a form is sent.
+const FORM: &str = "application/x-www-form-urlencoded";
+
 /// How long the browser is waited for at a time, between looks at the orders.
 const A_MOMENT: Duration = Duration::from_millis(200);
+
+/// How many times longer than after a change it takes to try again what was
+/// stopped.
+const TIMES_TO_WAIT: u32 = 6;
 
 /// Something that is not to be seen, not even in a message about a problem.
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -51,7 +62,7 @@ impl Client {
 }
 
 /// Something to be done about the account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Order {
     /// Say whether the access to the account is still here.
     Look,
@@ -61,6 +72,16 @@ pub enum Order {
     Cancel,
     /// Forget the access to the account.
     Disconnect,
+    /// Make the notes here and in Drive the same (FR-78, FR-80).
+    Sync {
+        /// Which notes.
+        scope: Scope,
+        /// Whether something here changed, and may again in a moment: it is
+        /// then waited for.
+        soon: bool,
+    },
+    /// Send now what is still to be sent, and say when that is done.
+    Leave,
 }
 
 /// Something that happened.
@@ -81,6 +102,47 @@ pub enum News {
     NotConnected(Why),
     /// The access could not be taken out of the keyring, for this reason.
     NotForgotten(String),
+    /// How the notes stand.
+    Notes(Standing),
+    /// There is no more to do before closing.
+    Left,
+}
+
+/// How the notes here and in Drive are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// The same.
+    Same,
+    /// Something here is about to be sent, or being sent.
+    Sending,
+    /// Something keeps them from being the same. It is tried again later.
+    Stopped(Trouble),
+}
+
+/// The notes here, for [`Cloud`].
+#[derive(Debug)]
+pub struct Notes<S, L> {
+    /// This computer.
+    pub store: S,
+    /// Where the ledger is.
+    pub ledger: L,
+    /// Gives the SHA-256 of what is in a file.
+    pub sum: fn(&[u8]) -> String,
+    /// What a copy is called after the note: this computer and the day.
+    pub copy: fn() -> String,
+}
+
+/// What is known from one order to the next.
+#[derive(Debug, Default)]
+struct Work {
+    /// The orders that came in the middle of a sync.
+    orders: RefCell<VecDeque<Order>>,
+    /// The notes to sync, and when.
+    due: Option<(Scope, Instant)>,
+    /// What gives the access, as the keyring has it.
+    refresh: Option<Secret>,
+    /// The access, which holds for an hour.
+    access: Option<Secret>,
 }
 
 /// Why no account was connected.
@@ -103,6 +165,12 @@ struct Tokens {
     scope: String,
 }
 
+/// What Google gives for what gives the access.
+#[derive(Debug, Deserialize)]
+struct Access {
+    access_token: Secret,
+}
+
 #[derive(Debug, Deserialize)]
 struct About {
     user: User,
@@ -114,9 +182,14 @@ struct User {
     email_address: String,
 }
 
+/// Whether `order` stops a sync that is on its way.
+const fn stops(order: &Order) -> bool {
+    matches!(order, Order::Sync { .. } | Order::Disconnect)
+}
+
 /// The account, and the way to it.
 #[derive(Debug)]
-pub struct Cloud<W, V, D> {
+pub struct Cloud<W, V, D, S, L> {
     /// What Notebook is to Google.
     pub client: Client,
     /// The internet.
@@ -132,30 +205,170 @@ pub struct Cloud<W, V, D> {
     pub patience: Duration,
     /// What the browser shows once it came back.
     pub farewell: String,
+    /// The notes.
+    pub notes: Notes<S, L>,
+    /// How long after something changes it is sent, so that what changes again
+    /// and again is sent once.
+    pub pause: Duration,
 }
 
-impl<W: Web, V: Vault, D: Door> Cloud<W, V, D> {
+impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S, L> {
     /// Does each of `orders`, telling what happens, until no more can come.
     pub fn run(&self, orders: &Receiver<Order>, tell: &dyn Fn(News)) {
-        while let Ok(order) = orders.recv() {
-            match order {
-                Order::Look => tell(News::Access(self.vault.load().is_some())),
-                Order::Connect => tell(match self.connect(orders, tell) {
-                    Ok(news) => news,
-                    Err(why) => News::NotConnected(why),
-                }),
-                // There was nothing to wait for any more.
-                Order::Cancel => {}
-                Order::Disconnect => {
-                    if let Err(reason) = self.vault.clear() {
-                        tell(News::NotForgotten(reason));
+        let mut work = Work::default();
+        loop {
+            let held = work.orders.get_mut().pop_front();
+            let order = match (held, &work.due) {
+                (Some(order), _) => order,
+                (None, None) => match orders.recv() {
+                    Ok(order) => order,
+                    Err(_) => return,
+                },
+                (None, Some((_, at))) => {
+                    match orders.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                        Ok(order) => order,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                        Err(RecvTimeoutError::Timeout) => {
+                            self.sync(orders, tell, &mut work);
+                            continue;
+                        }
                     }
                 }
+            };
+            self.obey(order, orders, tell, &mut work);
+        }
+    }
+
+    fn obey(&self, order: Order, orders: &Receiver<Order>, tell: &dyn Fn(News), work: &mut Work) {
+        match order {
+            Order::Look => {
+                work.refresh = self.vault.load();
+                tell(News::Access(work.refresh.is_some()));
+            }
+            Order::Connect => tell(match self.connect(orders, tell, work) {
+                Ok(news) => news,
+                Err(why) => News::NotConnected(why),
+            }),
+            // There was nothing to wait for any more.
+            Order::Cancel => {}
+            Order::Disconnect => {
+                *work = Work {
+                    orders: work.orders.take().into(),
+                    ..Work::default()
+                };
+                if let Err(reason) = self.vault.clear() {
+                    tell(News::NotForgotten(reason));
+                }
+            }
+            Order::Sync { scope, soon } => {
+                let mut at = Instant::now();
+                if soon {
+                    at += self.pause;
+                    tell(News::Notes(Standing::Sending));
+                }
+                work.due = Some((scope, at));
+            }
+            Order::Leave => {
+                self.sync(orders, tell, work);
+                tell(News::Left);
             }
         }
     }
 
-    fn connect(&self, orders: &Receiver<Order>, tell: &dyn Fn(News)) -> Result<News, Why> {
+    /// Syncs the notes that are due, if any. What stops it leaves them due
+    /// again, for later.
+    fn sync(&self, orders: &Receiver<Order>, tell: &dyn Fn(News), work: &mut Work) {
+        let Some((scope, _)) = work.due.take() else {
+            return;
+        };
+        let mut result = self.try_sync(&scope, orders, work);
+        if result == Err(Trouble::SignedOut) {
+            // The access no longer holds: with another, it may.
+            work.access = None;
+            result = self.try_sync(&scope, orders, work);
+        }
+        if work.orders.borrow().iter().any(stops) {
+            // What comes next says how the notes are.
+            return;
+        }
+        match result {
+            Ok(()) => tell(News::Notes(Standing::Same)),
+            Err(Trouble::SignedOut) => {
+                work.refresh = None;
+                tell(News::Access(false));
+            }
+            Err(trouble) => {
+                work.due = Some((scope, Instant::now() + self.pause * TIMES_TO_WAIT));
+                tell(News::Notes(Standing::Stopped(trouble)));
+            }
+        }
+    }
+
+    fn try_sync(
+        &self,
+        scope: &Scope,
+        orders: &Receiver<Order>,
+        work: &mut Work,
+    ) -> Result<(), Trouble> {
+        let access = match work.access.take() {
+            Some(access) => access,
+            None => self.renew(work)?,
+        };
+        let syncing = Syncing {
+            drive: Drive {
+                web: &self.web,
+                access: &access,
+            },
+            store: &self.notes.store,
+            kept: &self.notes.ledger,
+            sum: self.notes.sum,
+            copy: (self.notes.copy)(),
+        };
+        let is_over = || {
+            let mut held = work.orders.borrow_mut();
+            held.extend(orders.try_iter());
+            held.iter().any(stops)
+        };
+        let result = syncing.run(scope, &is_over);
+        work.access = Some(access);
+        result.map(|_| ())
+    }
+
+    /// Another access, for the one that ended.
+    fn renew(&self, work: &mut Work) -> Result<Secret, Trouble> {
+        if work.refresh.is_none() {
+            work.refresh = self.vault.load();
+        }
+        let refresh = work.refresh.as_ref().ok_or(Trouble::SignedOut)?;
+        let sent = form(&[
+            ("client_id", &self.client.id),
+            ("client_secret", &self.client.secret.0),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &refresh.0),
+        ]);
+        let request = Request {
+            method: Method::Post,
+            address: TOKENS,
+            access: None,
+            body: Some((FORM, sent.as_bytes())),
+        };
+        let Answer { status, body } = self.web.send(&request).map_err(Trouble::Offline)?;
+        match status {
+            200 => serde_json::from_slice(&body)
+                .map(|access: Access| access.access_token)
+                // What serde says might quote the body, which has secrets.
+                .map_err(|_| Trouble::Failed("JSON".to_owned())),
+            400 | 401 => Err(Trouble::SignedOut),
+            _ => Err(Trouble::Busy),
+        }
+    }
+
+    fn connect(
+        &self,
+        orders: &Receiver<Order>,
+        tell: &dyn Fn(News),
+        work: &mut Work,
+    ) -> Result<News, Why> {
         let door = (self.open_door)().map_err(Why::Failed)?;
         let (verifier, challenge) = (self.prove)().map_err(Why::Failed)?;
         let (state, _) = (self.prove)().map_err(Why::Failed)?;
@@ -172,21 +385,26 @@ impl<W: Web, V: Vault, D: Door> Cloud<W, V, D> {
             ("redirect_uri", &back),
         ]);
         let tokens: Tokens = self.ask(&Request {
+            method: Method::Post,
             address: TOKENS,
             access: None,
-            form: Some(&sent),
+            body: Some((FORM, sent.as_bytes())),
         })?;
         if !tokens.scope.split(' ').any(|scope| scope == SCOPE) {
             return Err(Why::NoAccess);
         }
         let about: About = self.ask(&Request {
+            method: Method::Get,
             address: ABOUT,
             access: Some(&tokens.access_token),
-            form: None,
+            body: None,
         })?;
+        let kept = self.vault.save(&tokens.refresh_token).is_ok();
+        work.refresh = Some(tokens.refresh_token);
+        work.access = Some(tokens.access_token);
         Ok(News::Connected {
             email: about.user.email_address,
-            kept: self.vault.save(&tokens.refresh_token).is_ok(),
+            kept,
         })
     }
 
@@ -205,8 +423,10 @@ impl<W: Web, V: Vault, D: Door> Cloud<W, V, D> {
                 Brought::Other => {}
             }
             match orders.try_recv() {
-                Err(TryRecvError::Empty) | Ok(Order::Look | Order::Connect) => {}
-                Err(TryRecvError::Disconnected) | Ok(Order::Cancel | Order::Disconnect) => {
+                Err(TryRecvError::Empty)
+                | Ok(Order::Look | Order::Connect | Order::Sync { .. }) => {}
+                Err(TryRecvError::Disconnected)
+                | Ok(Order::Cancel | Order::Disconnect | Order::Leave) => {
                     return Err(Why::GaveUp);
                 }
             }
@@ -226,10 +446,13 @@ impl<W: Web, V: Vault, D: Door> Cloud<W, V, D> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
+    use std::collections::BTreeSet;
     use std::sync::mpsc::channel;
 
     use super::*;
+    use crate::application::test_drive::{FakeDrive, error, sum};
+    use crate::application::test_support::{Kept, Memory};
 
     const GIVEN: &str = r#"{"access_token":"now","refresh_token":"always",
         "scope":"openid https://www.googleapis.com/auth/drive.file"}"#;
@@ -237,6 +460,18 @@ mod tests {
 
     /// The address, the access and the form of a request.
     type Asked = (String, Option<String>, Option<String>);
+
+    type Test<W> = Cloud<W, Safe, Browser, &'static Memory, &'static Kept<Ledger>>;
+
+    /// A computer with one note, `/n/a.md`.
+    fn notes() -> Notes<&'static Memory, &'static Kept<Ledger>> {
+        Notes {
+            store: Box::leak(Box::new(Memory::with("/n/a.md", b"1"))),
+            ledger: Box::leak(Box::default()),
+            sum,
+            copy: || "pc".to_owned(),
+        }
+    }
 
     /// Google, which gives these answers in turn.
     #[derive(Default)]
@@ -250,7 +485,10 @@ mod tests {
             self.asked.borrow_mut().push((
                 request.address.to_owned(),
                 request.access.map(|access| access.0.clone()),
-                request.form.map(str::to_owned),
+                request.body.map(|(kind, body)| {
+                    assert_eq!((kind, request.method), (FORM, Method::Post));
+                    String::from_utf8(body.to_vec()).unwrap()
+                }),
             ));
             self.answers.borrow_mut().remove(0)
         }
@@ -310,10 +548,7 @@ mod tests {
         || Ok(Browser("/?state=text&error=access_denied", Cell::default()));
     const NEVER: fn() -> Result<Browser, String> = || Ok(Browser("/", Cell::default()));
 
-    fn cloud(
-        open_door: fn() -> Result<Browser, String>,
-        answers: &[(u16, &str)],
-    ) -> Cloud<Google, Safe, Browser> {
+    fn cloud(open_door: fn() -> Result<Browser, String>, answers: &[(u16, &str)]) -> Test<Google> {
         let answers = answers.iter().map(|&(status, body)| {
             let body = body.as_bytes().to_vec();
             Ok(Answer { status, body })
@@ -329,15 +564,17 @@ mod tests {
             prove: || Ok(("text".to_owned(), "hash".to_owned())),
             patience: Duration::from_secs(5),
             farewell: "Bye".to_owned(),
+            notes: notes(),
+            pause: Duration::ZERO,
         }
     }
 
     /// What happens after `orders`.
-    fn after(cloud: &Cloud<Google, Safe, Browser>, orders: &[Order]) -> Vec<News> {
+    fn after(cloud: &Test<Google>, orders: &[Order]) -> Vec<News> {
         let (order, ordered) = channel();
         let news = RefCell::new(Vec::new());
         let (first, rest) = orders.split_first().unwrap();
-        order.send(*first).unwrap();
+        order.send(first.clone()).unwrap();
         let rest = RefCell::new(rest.to_vec());
         let order = Cell::new(Some(order));
         cloud.run(&ordered, &|it| {
@@ -487,5 +724,219 @@ mod tests {
         assert_eq!(shown, r#"Client { id: "id", secret: Secret }"#);
         let body = b"hush".to_vec();
         assert_eq!(format!("{:?}", Answer { status: 200, body }), "Answer(200)");
+    }
+
+    /// Google with a Drive, which gives an access for each `always`.
+    #[derive(Default)]
+    struct Whole {
+        drive: FakeDrive,
+        /// How each request for an access is answered; well when it is empty.
+        renewals: RefCell<Vec<Result<Answer, String>>>,
+        forms: RefCell<Vec<String>>,
+    }
+
+    impl Web for Whole {
+        fn send(&self, request: &Request) -> Result<Answer, String> {
+            if request.address != TOKENS {
+                return self.drive.send(request);
+            }
+            assert_eq!((request.method, request.access), (Method::Post, None));
+            let (kind, form) = request.body.unwrap();
+            assert_eq!(kind, FORM);
+            let form = String::from_utf8(form.to_vec()).unwrap();
+            self.forms.borrow_mut().push(form);
+            let mut renewals = self.renewals.borrow_mut();
+            if renewals.is_empty() {
+                let body = br#"{"access_token":"key"}"#.to_vec();
+                return Ok(Answer { status: 200, body });
+            }
+            renewals.remove(0)
+        }
+    }
+
+    fn whole() -> Test<Whole> {
+        let cloud = Cloud {
+            client: Client::new(Some("id"), Some("hush")).unwrap(),
+            web: Whole::default(),
+            vault: Safe::default(),
+            open_door: NEVER,
+            prove: || Ok(("text".to_owned(), "hash".to_owned())),
+            patience: Duration::ZERO,
+            farewell: String::new(),
+            notes: notes(),
+            pause: Duration::ZERO,
+        };
+        cloud.vault.save(&Secret("always".to_owned())).unwrap();
+        cloud
+    }
+
+    fn order(soon: bool) -> Order {
+        Order::Sync {
+            scope: Scope {
+                account: "ana".to_owned(),
+                folder: "/n".into(),
+                open: BTreeSet::new(),
+            },
+            soon,
+        }
+    }
+
+    /// What is told of `orders`, given at once, until `count` things are.
+    fn told(cloud: &Test<Whole>, orders: &[Order], count: usize) -> Vec<News> {
+        let (order, ordered) = channel();
+        for it in orders {
+            order.send(it.clone()).unwrap();
+        }
+        let order = Cell::new(Some(order));
+        let news = RefCell::new(Vec::new());
+        cloud.run(&ordered, &|it| {
+            news.borrow_mut().push(it);
+            if news.borrow().len() == count {
+                order.take();
+            }
+        });
+        news.into_inner()
+    }
+
+    const SAME: News = News::Notes(Standing::Same);
+    const SENDING: News = News::Notes(Standing::Sending);
+
+    fn stopped(trouble: Trouble) -> News {
+        News::Notes(Standing::Stopped(trouble))
+    }
+
+    #[test]
+    fn notes_are_sent_with_an_access_that_lasts() {
+        let cloud = whole();
+        assert_eq!(told(&cloud, &[order(true)], 2), [SENDING, SAME]);
+        assert_eq!(cloud.web.drive.tree(), ["a.md=1"]);
+        let form = "client_id=id&client_secret=hush&grant_type=refresh_token&refresh_token=always";
+        assert_eq!(*cloud.web.forms.borrow(), [form]);
+        // Another is not asked for until it ends.
+        let cloud = whole();
+        let mut work = Work::default();
+        let (_order, orders) = channel();
+        for _ in 0..2 {
+            cloud.obey(order(false), &orders, &|_| {}, &mut work);
+            cloud.sync(&orders, &|it| assert_eq!(it, SAME), &mut work);
+        }
+        assert_eq!(cloud.web.forms.borrow().len(), 1);
+    }
+
+    #[test]
+    fn what_changes_again_and_again_is_sent_once() {
+        let mut cloud = whole();
+        cloud.pause = Duration::from_millis(200);
+        let start = Instant::now();
+        let orders = [order(true), order(true), order(true)];
+        let news = told(&cloud, &orders, 4);
+        assert_eq!(news, [SENDING, SENDING, SENDING, SAME]);
+        assert!(start.elapsed() >= cloud.pause);
+        // To look at Drive, there is no wait.
+        cloud.pause = Duration::from_secs(100);
+        assert_eq!(told(&cloud, &[order(false)], 1), [SAME]);
+        // Nor to close.
+        cloud.notes.store.put("/n/b.md", b"2");
+        let news = told(&cloud, &[order(true), Order::Leave], 3);
+        assert_eq!(news, [SENDING, SAME, News::Left]);
+        assert_eq!(cloud.web.drive.tree(), ["a.md=1", "b.md=2"]);
+        assert_eq!(told(&cloud, &[Order::Leave], 1), [News::Left]);
+    }
+
+    #[test]
+    fn an_access_that_ended_is_changed_for_another() {
+        let cloud = whole();
+        *cloud.web.drive.refuses.borrow_mut() = Some((0, Ok(error(401, "authError"))));
+        *cloud.web.drive.once.borrow_mut() = true;
+        assert_eq!(told(&cloud, &[order(false)], 1), [SAME]);
+        assert_eq!(cloud.web.forms.borrow().len(), 2);
+    }
+
+    #[test]
+    fn with_no_sign_in_that_holds_it_says_so() {
+        for status in [400, 401] {
+            let cloud = whole();
+            let refused = || Ok(error(status, "invalid_grant"));
+            *cloud.web.renewals.borrow_mut() = vec![refused(), refused()];
+            assert_eq!(told(&cloud, &[order(false)], 1), [News::Access(false)]);
+        }
+        let cloud = whole();
+        cloud.vault.clear().unwrap();
+        assert_eq!(told(&cloud, &[order(false)], 1), [News::Access(false)]);
+        assert_eq!(cloud.web.forms.borrow().len(), 0);
+    }
+
+    #[test]
+    fn what_was_stopped_is_tried_again() {
+        let odd = Answer {
+            status: 200,
+            body: b"{}".to_vec(),
+        };
+        for (answer, trouble) in [
+            (Err("gone".to_owned()), Trouble::Offline("gone".to_owned())),
+            (Ok(error(500, "")), Trouble::Busy),
+            (Ok(odd), Trouble::Failed("JSON".to_owned())),
+        ] {
+            let mut cloud = whole();
+            cloud.pause = Duration::from_millis(20);
+            *cloud.web.renewals.borrow_mut() = vec![answer];
+            let start = Instant::now();
+            assert_eq!(told(&cloud, &[order(false)], 2), [stopped(trouble), SAME]);
+            assert!(start.elapsed() >= Duration::from_millis(120));
+            assert_eq!(cloud.web.drive.tree(), ["a.md=1"]);
+        }
+    }
+
+    #[test]
+    fn only_what_matters_to_it_stops_a_sync() {
+        let cloud = whole();
+        let (sender, orders) = channel();
+        let mut work = Work::default();
+        cloud.obey(order(false), &orders, &|_| {}, &mut work);
+        for order in [Order::Look, Order::Connect, Order::Cancel, Order::Leave] {
+            sender.send(order).unwrap();
+        }
+        let told = Cell::new(0);
+        let tell = |it| {
+            assert_eq!(it, SAME);
+            told.set(told.get() + 1);
+        };
+        cloud.sync(&orders, &tell, &mut work);
+        assert_eq!(told.get(), 1);
+        assert_eq!(cloud.web.drive.tree(), ["a.md=1"]);
+    }
+
+    #[test]
+    fn disconnecting_stops_what_is_being_sent() {
+        let cloud = whole();
+        let (sender, orders) = channel();
+        let mut work = Work::default();
+        cloud.obey(order(false), &orders, &|_| {}, &mut work);
+        sender.send(Order::Look).unwrap();
+        sender.send(Order::Disconnect).unwrap();
+        cloud.sync(&orders, &|it| panic!("{it:?}"), &mut work);
+        assert_eq!(cloud.web.drive.tree(), [""; 0]);
+        // What came meanwhile is not lost.
+        assert_eq!(*work.orders.borrow(), [Order::Look, Order::Disconnect]);
+        drop(sender);
+        cloud.obey(order(true), &orders, &|_| {}, &mut work);
+        cloud.obey(Order::Disconnect, &orders, &|_| {}, &mut work);
+        assert_eq!(cloud.vault.load(), None);
+        assert!(work.due.is_none() && work.refresh.is_none() && work.access.is_none());
+        assert_eq!(work.orders.borrow().len(), 2);
+    }
+
+    #[test]
+    fn with_no_keyring_the_notes_are_synced_until_it_closes() {
+        let cloud = cloud(AGREES, &[(200, GIVEN), (200, WHO), (503, "")]);
+        cloud.vault.broken.set(true);
+        let mut work = Work::default();
+        let (_order, orders) = channel();
+        cloud.obey(Order::Connect, &orders, &|_| {}, &mut work);
+        assert_eq!(work.access.take(), Some(Secret("now".to_owned())));
+        assert_eq!(cloud.renew(&mut work), Err(Trouble::Busy));
+        let asked = cloud.web.asked.borrow();
+        let form = asked[2].2.as_ref().unwrap();
+        assert!(form.ends_with("refresh_token=always"));
     }
 }
