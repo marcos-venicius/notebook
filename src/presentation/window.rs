@@ -27,6 +27,7 @@ use super::i18n::Strings;
 use super::ipc::{self, Errand, Message, Reply};
 use super::protocol::{self, Places, SCHEME};
 use super::session::{Effect, Session, Watched};
+use crate::application::cloud::{News, Order};
 use crate::application::ports::{Archive, NoteStore, Store};
 use crate::application::settings::{Language, Settings};
 use crate::application::state::{Geometry, State};
@@ -52,6 +53,13 @@ pub type MakeWatch = fn(Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watc
 /// asked for again (FR-58), with the token that lets it come to the front.
 pub type OnAsked = Box<dyn FnOnce(Box<dyn Fn(String) + Send>) + Send>;
 
+/// Has things done about the user's Google account.
+pub type Cloud = Box<dyn Fn(Order)>;
+
+/// Makes a [`Cloud`] that tells what happens from any thread; none for a
+/// Notebook that has no sync.
+pub type MakeCloud = Box<dyn FnOnce(Box<dyn Fn(News) + Send>) -> Option<Cloud>>;
+
 /// Reads the file of an image that a note has.
 pub type ReadImage = fn(&Path) -> io::Result<Vec<u8>>;
 
@@ -60,6 +68,7 @@ enum UserEvent {
     Reveal,
     Changed(Vec<PathBuf>),
     Asked(String),
+    Cloud(News),
     ExportTo(PathBuf),
     ImportFrom(PathBuf),
     /// Files were dropped, at this place of the page.
@@ -93,7 +102,7 @@ pub fn run<
     mut session: Session<S, C, M, A>,
     make_watch: MakeWatch,
     read_image: ReadImage,
-    on_asked: OnAsked,
+    (on_asked, make_cloud): (OnAsked, MakeCloud),
 ) -> Result<(), String> {
     let language = session.language();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -104,28 +113,25 @@ pub fn run<
         .build(&event_loop)
         .map_err(|error| error.to_string())?;
     if let Some(geometry) = session.window() {
-        let screen = window.current_monitor().map(|monitor| {
-            let size = monitor.size().to_logical::<i32>(monitor.scale_factor());
-            (size.width, size.height)
-        });
-        let fit = geometry.clamped(screen);
-        window.set_inner_size(LogicalSize::new(fit.width, fit.height));
-        window.set_maximized(fit.maximized);
+        bring_back(&window, geometry);
     }
     let shell = protocol::shell(language, session.theme(), &protocol::nonce());
     let places = Arc::new(Mutex::new(session.places()));
     let images = (Arc::clone(&places), read_image);
     let webview = build_webview(&window, shell, images, event_loop.create_proxy())
         .map_err(|error| error.to_string())?;
-    let late = event_loop.create_proxy();
-    thread::spawn(move || {
-        thread::sleep(REVEAL_ANYWAY);
-        late.send_event(UserEvent::Reveal).ok();
-    });
+    reveal_late(event_loop.create_proxy());
     let asked = event_loop.create_proxy();
     on_asked(Box::new(move |token| {
         asked.send_event(UserEvent::Asked(token)).ok();
     }));
+    let news = event_loop.create_proxy();
+    let cloud = make_cloud(Box::new(move |it| {
+        news.send_event(UserEvent::Cloud(it)).ok();
+    }));
+    if cloud.is_some() {
+        session.offer_sync();
+    }
     let changes = event_loop.create_proxy();
     let mut watch = make_watch(Box::new(move |files| {
         changes.send_event(UserEvent::Changed(files)).ok();
@@ -185,6 +191,11 @@ pub fn run<
             Effect::Download(address, errand) => {
                 download(&webview, &address, errand, &picks);
             }
+            Effect::Cloud(order) => {
+                if let Some(cloud) = &cloud {
+                    cloud(order);
+                }
+            }
             Effect::Exit => *control_flow = ControlFlow::Exit,
         };
         effects.into_iter().for_each(&mut carry_out);
@@ -207,6 +218,7 @@ fn hear<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive>(
 ) -> Vec<Effect> {
     match event {
         UserEvent::Changed(files) => session.look(&files),
+        UserEvent::Cloud(news) => session.hear(news),
         UserEvent::ExportTo(file) => session.export_to(&file),
         UserEvent::ImportFrom(file) => session.import_from(file),
         UserEvent::Dropped(files, (x, y)) => vec![Effect::Tell(Reply::Dropped { files, x, y })],
@@ -214,6 +226,25 @@ fn hear<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive>(
         UserEvent::Images(errand, images) => session.bring(errand, images),
         UserEvent::Page(_) | UserEvent::Reveal | UserEvent::Asked(_) => Vec::new(),
     }
+}
+
+/// Shows the window after a while, whatever the page does.
+fn reveal_late(proxy: EventLoopProxy<UserEvent>) {
+    thread::spawn(move || {
+        thread::sleep(REVEAL_ANYWAY);
+        proxy.send_event(UserEvent::Reveal).ok();
+    });
+}
+
+/// Gives the window the size it had, as far as the screen lets it.
+fn bring_back(window: &Window, geometry: Geometry) {
+    let screen = window.current_monitor().map(|monitor| {
+        let size = monitor.size().to_logical::<i32>(monitor.scale_factor());
+        (size.width, size.height)
+    });
+    let fit = geometry.clamped(screen);
+    window.set_inner_size(LogicalSize::new(fit.width, fit.height));
+    window.set_maximized(fit.maximized);
 }
 
 /// The window's size, as it takes it back.

@@ -6,14 +6,20 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::mpsc::channel;
 use std::thread;
+use std::time::Duration;
 
+use notebook::application::cloud::{Client, Cloud};
 use notebook::application::desk::Desk;
 use notebook::application::ports::{NoteStore, Store};
 use notebook::application::settings::{Language, Settings};
 use notebook::application::state::State;
+use notebook::infrastructure::https::Https;
 use notebook::infrastructure::instance::{self, Instance};
+use notebook::infrastructure::keyring::Keyring;
 use notebook::infrastructure::note_files::NoteFiles;
+use notebook::infrastructure::sign_in_door::{Port, page_saying, proof};
 use notebook::infrastructure::toml_store::TomlStore;
 use notebook::infrastructure::watcher::Watcher;
 use notebook::infrastructure::xdg;
@@ -21,7 +27,7 @@ use notebook::infrastructure::zip_archive::ZipFiles;
 use notebook::presentation::cli::{self, Command};
 use notebook::presentation::i18n::Strings;
 use notebook::presentation::session::{Session, Watched};
-use notebook::presentation::window::{self, OnAsked, Watch};
+use notebook::presentation::window::{self, MakeCloud, OnAsked, Watch};
 
 /// The watcher, as the window knows it.
 struct DiskWatch(Watcher);
@@ -35,6 +41,36 @@ impl Watch for DiskWatch {
 fn watch(on_change: Box<dyn Fn(Vec<PathBuf>) + Send>) -> Option<Box<dyn Watch>> {
     let watcher = Watcher::new(on_change).ok()?;
     Some(Box::new(DiskWatch(watcher)))
+}
+
+/// How long the user has to sign in to their Google account.
+const TIME_TO_SIGN_IN: Duration = Duration::from_secs(600);
+
+/// The user's Google account, on a thread of its own, for a binary built with
+/// what Notebook is to Google (NFR-10).
+fn cloud(farewell: String) -> MakeCloud {
+    Box::new(move |tell| {
+        let client = Client::new(
+            option_env!("NOTEBOOK_GOOGLE_CLIENT_ID"),
+            option_env!("NOTEBOOK_GOOGLE_CLIENT_SECRET"),
+        )?;
+        let (order, orders) = channel();
+        thread::spawn(move || {
+            let cloud = Cloud {
+                client,
+                web: Https::default(),
+                vault: Keyring::default(),
+                open_door: Port::open,
+                prove: proof,
+                patience: TIME_TO_SIGN_IN,
+                farewell,
+            };
+            cloud.run(&orders, &*tell);
+        });
+        Some(Box::new(move |it| {
+            order.send(it).ok();
+        }))
+    })
 }
 
 fn environment(name: &str) -> Option<String> {
@@ -125,7 +161,13 @@ fn main() -> ExitCode {
     let desk = Desk::new(NoteFiles, folder, untitled);
     let memory = TomlStore::<State>::new(kept.join("state.toml"));
     let session = Session::new(desk, settings, memory, ZipFiles, system, home);
-    match window::run(session, watch, |path| NoteFiles.read(path), on_asked) {
+    let cloud = cloud(page_saying(strings.text("sync.farewell")));
+    match window::run(
+        session,
+        watch,
+        |path| NoteFiles.read(path),
+        (on_asked, cloud),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {
             eprintln!(

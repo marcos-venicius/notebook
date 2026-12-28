@@ -320,6 +320,13 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   that is not fit, before anything changes; to find the conflicts; and to bring the files in. The
   zip has a format version of its own, to raise only when an older Notebook would import it wrongly.
   The system's file dialog is GTK's native one, opened by `window.rs`.
+- **How the sync is built** (M17): `application/cloud.rs` runs on a thread of its own, takes `Order`s
+  and answers with `News`, which `session.rs` turns into what the page is told. HTTPS is libsoup's, which
+  WebKitGTK already uses; the keyring is the Secret Service, spoken to through gio. What is secret goes in
+  a `Secret`, which `{:?}` does not show. The binary has the sync only when built with
+  `NOTEBOOK_GOOGLE_CLIENT_ID` and `NOTEBOOK_GOOGLE_CLIENT_SECRET` in the environment. The tests of the
+  keyring have a bus of their own that starts no service: with `dbus-daemon --session`, asking for a
+  keyring starts the user's.
 - **How the website is built**: `docs/` is csview's site adapted. `docs/lib/page.test.js` holds it to the
   app: version, shortcuts, palettes, fonts, translations. The note that writes itself is in the
   HTML whole; `docs/lib/writing.js` says what shows at each key and `docs/dom/demo.js` draws it. After

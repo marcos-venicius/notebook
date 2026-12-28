@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::i18n::Strings;
 use super::ipc::{Conflict, EntryView, Errand, Message, Named, Reply, TabRead, TabView};
 use super::protocol::Places;
+use crate::application::cloud::{News, Order, Why};
 use crate::application::desk::{Closed, Closing, Desk, Opened};
 use crate::application::images::{NotBrought, NotCleaned};
 use crate::application::manager::{Entry, Moved, Refusal};
@@ -40,8 +41,23 @@ pub enum Effect {
     PickImages(Errand),
     /// Get the image at this address of the internet.
     Download(String, Errand),
+    /// Have this done about the user's Google account (FR-77).
+    Cloud(Order),
     /// Close Notebook.
     Exit,
+}
+
+/// How the sync stands (FR-77).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sync {
+    /// This Notebook was built with none.
+    Absent,
+    /// It has no account, or needs it signed in again.
+    Out,
+    /// The user is signing in.
+    Waiting,
+    /// It has the account. The sign-in may not hold the next time.
+    In { kept: bool },
 }
 
 /// What to be told of when it changes on disk.
@@ -89,6 +105,7 @@ pub struct Session<S, C, M, A> {
     /// Whether everything is back to how it was (FR-56). Until then, what is
     /// on screen is not worth keeping.
     restored: bool,
+    sync: Sync,
 }
 
 impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C, M, A> {
@@ -127,7 +144,13 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             tree: Vec::new(),
             views: HashMap::new(),
             restored: false,
+            sync: Sync::Absent,
         }
+    }
+
+    /// Offers to sync the notes, which takes what Notebook is to Google.
+    pub const fn offer_sync(&mut self) {
+        self.sync = Sync::Out;
     }
 
     /// The language on screen.
@@ -190,6 +213,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                     let folder = shortened(self.desk.folder(), &self.home);
                     effects.push(Effect::Tell(Reply::Welcome { folder }));
                 }
+                effects.extend(self.start_sync());
                 effects.push(Effect::Reveal);
                 effects
             }
@@ -418,7 +442,76 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                     Err(why) => not_cleaned(why),
                 })]
             }
+            Message::Connect if self.sync == Sync::Out => {
+                self.sync = Sync::Waiting;
+                vec![self.told_sync(None, None), Effect::Cloud(Order::Connect)]
+            }
+            Message::CancelConnect => vec![Effect::Cloud(Order::Cancel)],
+            Message::Disconnect if self.state.account.take().is_some() => {
+                self.sync = Sync::Out;
+                self.keep(true);
+                vec![self.told_sync(None, None), Effect::Cloud(Order::Disconnect)]
+            }
             message => self.act_on_tabs(message),
+        }
+    }
+
+    /// What happened to the user's Google account (FR-77).
+    pub fn hear(&mut self, news: News) -> Vec<Effect> {
+        let mut problem = None;
+        let mut reason = None;
+        match news {
+            News::SignInAt(address) => return vec![Effect::Browse(address)],
+            // One disconnected meanwhile stays so.
+            News::Access(here) => {
+                if here && self.state.account.is_some() {
+                    self.sync = Sync::In { kept: true };
+                }
+            }
+            News::Connected { email, kept } => {
+                self.sync = Sync::In { kept };
+                self.state.account = Some(email);
+                self.keep(true);
+            }
+            News::NotConnected(why) => {
+                self.sync = Sync::Out;
+                (problem, reason) = match why {
+                    Why::GaveUp => (None, None),
+                    Why::NoAccess => (Some("no_access"), None),
+                    Why::Failed(reason) => (Some("failed"), Some(reason)),
+                };
+            }
+            News::NotForgotten(said) => {
+                problem = Some("not_forgotten");
+                reason = Some(said);
+            }
+        }
+        vec![self.told_sync(problem, reason)]
+    }
+
+    fn told_sync(&self, problem: Option<&'static str>, reason: Option<String>) -> Effect {
+        let email = self.state.account.clone();
+        Effect::Tell(Reply::Sync {
+            state: match self.sync {
+                Sync::Waiting => "waiting",
+                Sync::In { .. } => "on",
+                Sync::Out if email.is_some() => "again",
+                Sync::Out | Sync::Absent => "off",
+            },
+            email,
+            kept: self.sync != Sync::In { kept: false },
+            problem,
+            reason,
+        })
+    }
+
+    /// How the sync is when Notebook opens. The keyring says whether the
+    /// account is still signed in.
+    fn start_sync(&self) -> Vec<Effect> {
+        match (self.sync, &self.state.account) {
+            (Sync::Absent, _) => Vec::new(),
+            (_, None) => vec![self.told_sync(None, None)],
+            (_, Some(_)) => vec![Effect::Cloud(Order::Look)],
         }
     }
 
@@ -1359,6 +1452,7 @@ mod tests {
             window: Some(window),
             wide: true,
             locked: BTreeSet::new(),
+            account: None,
             manager: manager.clone(),
             tabs: vec![
                 kept("/notes/b.md", false, view(1)),
@@ -1438,6 +1532,7 @@ mod tests {
                 window: Some(window),
                 wide: true,
                 locked: BTreeSet::new(),
+                account: None,
                 manager,
                 tabs: vec![kept(PATH, false, view(4))],
             }
@@ -2307,5 +2402,157 @@ mod tests {
             tell(Reply::Cleaned { count: 1 })
         );
         assert_eq!(store.trashed(), [place]);
+    }
+
+    fn sync(state: &'static str, email: Option<&str>) -> Reply {
+        Reply::Sync {
+            state,
+            email: email.map(str::to_owned),
+            kept: true,
+            problem: None,
+            reason: None,
+        }
+    }
+
+    /// A session that offers to sync, with this account connected before.
+    fn syncing<'a>(store: &'a Memory, account: Option<&str>) -> Test<'a> {
+        store.create_folder_at("/notes");
+        let settings = Settings {
+            folder: Some("/notes".into()),
+            ..Settings::default()
+        };
+        let state = State {
+            account: account.map(str::to_owned),
+            ..State::default()
+        };
+        let mut session = session_with(store, settings, state);
+        session.offer_sync();
+        session
+    }
+
+    fn connected(email: &str, kept: bool) -> News {
+        let email = email.to_owned();
+        News::Connected { email, kept }
+    }
+
+    const ANA: &str = "ana@example.com";
+
+    #[test]
+    fn a_notebook_with_no_sync_says_nothing_of_it() {
+        let store = Memory::default();
+        let mut session = session(&store);
+        let effects = session.receive(Message::Ready);
+        let is_sync =
+            |it: &Effect| matches!(it, Effect::Tell(Reply::Sync { .. }) | Effect::Cloud(_));
+        assert!(!effects.iter().any(is_sync), "{effects:?}");
+        assert_eq!(session.receive(Message::Connect), []);
+        assert_eq!(session.receive(Message::Disconnect), []);
+    }
+
+    #[test]
+    fn an_account_is_connected_and_disconnected() {
+        let store = Memory::default();
+        let mut session = syncing(&store, None);
+        let effects = session.receive(Message::Ready);
+        assert!(effects.contains(&Effect::Tell(sync("off", None))));
+        assert_eq!(
+            session.receive(Message::Connect),
+            [
+                Effect::Tell(sync("waiting", None)),
+                Effect::Cloud(Order::Connect)
+            ]
+        );
+        // Asked twice, it signs in once.
+        assert_eq!(session.receive(Message::Connect), []);
+        assert_eq!(
+            session.hear(News::SignInAt("https://a".to_owned())),
+            [Effect::Browse("https://a".to_owned())]
+        );
+        assert_eq!(
+            session.hear(connected(ANA, true)),
+            [Effect::Tell(sync("on", Some(ANA)))]
+        );
+        assert_eq!(session.memory.load().account.as_deref(), Some(ANA));
+        assert_eq!(
+            session.receive(Message::Disconnect),
+            [
+                Effect::Tell(sync("off", None)),
+                Effect::Cloud(Order::Disconnect)
+            ]
+        );
+        assert_eq!(session.memory.load().account, None);
+        // What was on its way when it was disconnected changes nothing.
+        assert_eq!(
+            session.hear(News::Access(true)),
+            [Effect::Tell(sync("off", None))]
+        );
+        assert_eq!(session.receive(Message::Disconnect), []);
+    }
+
+    #[test]
+    fn the_account_of_last_time_is_looked_for() {
+        let store = Memory::default();
+        let mut session = syncing(&store, Some(ANA));
+        let effects = session.receive(Message::Ready);
+        assert!(effects.contains(&Effect::Cloud(Order::Look)));
+        assert_eq!(
+            session.hear(News::Access(false)),
+            [Effect::Tell(sync("again", Some(ANA)))]
+        );
+        assert_eq!(
+            session.hear(News::Access(true)),
+            [Effect::Tell(sync("on", Some(ANA)))]
+        );
+    }
+
+    #[test]
+    fn giving_up_leaves_the_sync_as_it_was() {
+        let store = Memory::default();
+        for (account, state) in [(None, "off"), (Some(ANA), "again")] {
+            let mut session = syncing(&store, account);
+            session.receive(Message::Connect);
+            assert_eq!(
+                session.receive(Message::CancelConnect),
+                [Effect::Cloud(Order::Cancel)]
+            );
+            assert_eq!(
+                session.hear(News::NotConnected(Why::GaveUp)),
+                [Effect::Tell(sync(state, account))]
+            );
+            // It can be tried again.
+            assert_eq!(session.receive(Message::Connect).len(), 2);
+        }
+    }
+
+    #[test]
+    fn it_says_what_went_wrong_with_the_account() {
+        let store = Memory::default();
+        let mut session = syncing(&store, None);
+        let told = |problem: &'static str, reason: Option<&str>| {
+            [Effect::Tell(Reply::Sync {
+                state: "off",
+                email: None,
+                kept: true,
+                problem: Some(problem),
+                reason: reason.map(str::to_owned),
+            })]
+        };
+        assert_eq!(
+            session.hear(News::NotConnected(Why::NoAccess)),
+            told("no_access", None)
+        );
+        assert_eq!(
+            session.hear(News::NotConnected(Why::Failed("a".to_owned()))),
+            told("failed", Some("a"))
+        );
+        assert_eq!(
+            session.hear(News::NotForgotten("a".to_owned())),
+            told("not_forgotten", Some("a"))
+        );
+        let effects = session.hear(connected(ANA, false));
+        let Effect::Tell(Reply::Sync { state, kept, .. }) = effects[0] else {
+            panic!("{effects:?}");
+        };
+        assert_eq!((state, kept), ("on", false));
     }
 }

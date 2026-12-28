@@ -92,6 +92,9 @@ pub struct State {
     pub wide: bool,
     /// The notes that are locked (FR-70).
     pub locked: BTreeSet<PathBuf>,
+    /// The email of the Google account that is connected (FR-77).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// The note manager.
     pub manager: ManagerView,
     /// The tabs, in order.
@@ -150,6 +153,7 @@ mod tests {
             window: Some(geometry(800, 600)),
             wide: true,
             locked: BTreeSet::from(["/n/c.md".into()]),
+            account: Some("ana@example.com".to_owned()),
             manager: ManagerView {
                 open: true,
                 scroll: 30,

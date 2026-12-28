@@ -2,7 +2,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use super::cloud::Secret;
 use super::transfer::Profile;
 
 /// A value kept between runs, such as the settings.
@@ -147,4 +149,76 @@ pub trait Archive {
         from: &Path,
         each: &mut dyn FnMut(Packed) -> io::Result<()>,
     ) -> Result<(), ArchiveError>;
+}
+
+/// Something to ask of the internet: what is at `address` or, with a `form`,
+/// what it answers to that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Request<'a> {
+    /// Where.
+    pub address: &'a str,
+    /// The access to the user's account, where it is needed.
+    pub access: Option<&'a Secret>,
+    /// What is sent.
+    pub form: Option<&'a str>,
+}
+
+/// What the internet answered.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// The HTTP status.
+    pub status: u16,
+    /// What came.
+    pub body: Vec<u8>,
+}
+
+impl std::fmt::Debug for Answer {
+    // What came may be a secret.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Answer({})", self.status)
+    }
+}
+
+/// The way to the internet.
+pub trait Web {
+    /// Sends `request` and waits for the answer.
+    ///
+    /// # Errors
+    ///
+    /// When there is no answer, such as with no connection.
+    fn send(&self, request: &Request) -> Result<Answer, String>;
+}
+
+/// Where the access to the user's account is kept: the system's keyring
+/// (NFR-10).
+pub trait Vault {
+    /// The access kept; none also when there is no keyring, or it stays locked.
+    fn load(&self) -> Option<Secret>;
+
+    /// Keeps `secret` in place of the one there was.
+    ///
+    /// # Errors
+    ///
+    /// When there is no keyring, or it stays locked.
+    fn save(&self, secret: &Secret) -> Result<(), String>;
+
+    /// Forgets the access. With none kept, or no keyring, there is nothing to
+    /// do.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be taken out of the keyring.
+    fn clear(&self) -> Result<(), String>;
+}
+
+/// Where the browser comes back to after the sign-in: an address of this
+/// computer, which no other can reach.
+pub trait Door {
+    /// The address.
+    fn address(&self) -> String;
+
+    /// Waits up to `time` for the browser, and gives the path and query it
+    /// asked for to `answer`, which says what it is to show; none when what it
+    /// asked for is not here.
+    fn hear(&self, time: Duration, answer: &mut dyn FnMut(&str) -> Option<String>);
 }

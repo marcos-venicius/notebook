@@ -188,6 +188,12 @@ pub enum Message {
         #[serde(default)]
         helix: Option<bool>,
     },
+    /// Connect a Google account (FR-77).
+    Connect,
+    /// Stop waiting for the sign-in.
+    CancelConnect,
+    /// Disconnect the account.
+    Disconnect,
     /// Close Notebook, as the window's button does (FR-74).
     Quit,
     /// Export the notes and the settings (FR-75).
@@ -280,6 +286,21 @@ pub enum Reply {
         helix: bool,
         /// The interface text, when it is no longer what it was.
         strings: Option<HashMap<String, String>>,
+    },
+    /// How the sync is (FR-77). Never told by a Notebook that has none.
+    Sync {
+        /// `"off"`, `"waiting"` for the user to sign in, `"on"`, or `"again"`
+        /// when the user has to sign in again.
+        state: &'static str,
+        /// The email of the account.
+        email: Option<String>,
+        /// Whether the sign-in will still hold the next time.
+        kept: bool,
+        /// What went wrong: `"no_access"` when the user left out the access to
+        /// Drive, `"failed"`, or `"not_forgotten"`.
+        problem: Option<&'static str>,
+        /// What the system said about it.
+        reason: Option<String>,
     },
     /// Everything goes back to how it was on screen (FR-56).
     Restored {

@@ -1,6 +1,7 @@
 // The settings (FR-43). Every choice goes to Rust at once, which keeps it and
 // says what the settings then are; there is nothing to save here.
 
+import { syncView } from "../lib/sync.js";
 import { Modal } from "./modal.js";
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,9 @@ export class SettingsScreen extends Modal {
   constructor(t, send, clean) {
     super("settings");
     this.t = t;
+    this.send = send;
+    /** How the sync is; none in a Notebook that has no sync. */
+    this.sync = null;
     this.folder = "";
     /** Whether a folder was asked for, with no answer yet. */
     this.asked = false;
@@ -59,6 +63,33 @@ export class SettingsScreen extends Modal {
   draw(choices) {
     for (const input of this.element.querySelectorAll("input[type=radio]")) {
       input.checked = input.value === choices[input.name];
+    }
+  }
+
+  /** How the sync is (FR-77). Also after the language changes. */
+  drawSync(sync = this.sync) {
+    this.sync = sync;
+    if (sync === null) {
+      return;
+    }
+    const { text, note, isProblem, buttons } = syncView(sync);
+    const fill = ({ key, values }) => this.t(key, values);
+    $("sync-text").textContent = fill(text);
+    $("sync-note").textContent = note === null ? "" : fill(note);
+    $("sync-note").classList.toggle("problem", isProblem);
+    const hadFocus = $("sync-buttons").contains(document.activeElement);
+    const made = buttons.map(({ key, type }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = this.t(key);
+      button.addEventListener("click", () => this.send({ type }));
+      return button;
+    });
+    $("sync-buttons").replaceChildren(...made);
+    $("settings-sync").hidden = false;
+    if (hadFocus) {
+      made[0].focus();
     }
   }
 

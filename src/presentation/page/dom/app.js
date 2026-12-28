@@ -303,6 +303,7 @@ const replies = {
       translate = translator(strings);
       root.lang = language;
       putTexts();
+      settings.drawSync();
       if (active) {
         // The tabs, which are drawn again, come right after.
         manager.draw();
@@ -320,6 +321,7 @@ const replies = {
     kept = view;
   },
   welcome: ({ folder }) => welcome.show(folder),
+  sync: (sync) => settings.drawSync(sync),
   no_folder: ({ reason }) => (settings.open ? settings : welcome).refuse(reason),
   tree({ folder, entries }) {
     welcome.hide();

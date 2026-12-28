@@ -1159,6 +1159,19 @@ body:has(#ask:not([hidden])) .row[aria-selected="true"] {
   flex: 1;
 }
 
+#sync-text,
+#sync-note {
+  margin: 0 0 8px;
+}
+
+#sync-note:empty {
+  display: none;
+}
+
+#sync-note.problem {
+  color: var(--warning);
+}
+
 #settings-version {
   margin-top: 18px;
   font-size: 12px;

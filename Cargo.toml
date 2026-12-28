@@ -28,6 +28,10 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 # The settings are a TOML file (FR-45), as in csview.
 toml = "1.1.5"
+# HTTPS to the user's Google Drive (FR-77), through the library that the webview
+# already has, so that nothing more is needed of the system. Nothing new is
+# compiled: wry already builds it.
+soup3 = "0.5.0"
 # The window and its event loop (NFR-01), the same as csview and mark.
 tao = "0.37.0"
 # Reads and writes the zip of an export (FR-75, FR-76). Only its deflate, in

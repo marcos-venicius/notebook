@@ -1,6 +1,7 @@
 //! The use cases: open, edit, save, tabs, managing notes and folders, the
 //! settings, export and import. They reach files and settings only through ports (traits).
 
+pub mod cloud;
 pub mod desk;
 pub mod images;
 pub mod manager;

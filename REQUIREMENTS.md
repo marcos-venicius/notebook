@@ -42,7 +42,8 @@ section 15.
   `<path>`. It is `assets/notebook.svg`, and `scripts/icon.sh` draws its PNG.
 - **NFR-05** Every new dependency needs an explicit reason.
 - **NFR-06** Nothing of the user leaves the machine: no telemetry, and no network request but for the
-  images of the internet that a note has (FR-83, FR-87). The page's Content Security Policy allows
+  images of the internet that a note has (FR-83, FR-87) and, once the user connects a Google account,
+  those to it (FR-77). The page's Content Security Policy allows
   only those images, the app's own assets, and the styles the editor's library makes,
   under a nonce that is new every time the app opens.
 - **NFR-07** The same checks as `csview`: a `commit-msg` hook, strict formatters and linters at
@@ -655,9 +656,10 @@ and every shortcut of section 10 work the same in both.
 
 ## 14. Planned: sync with Google Drive
 
-**Nothing in this section is built yet.** It is what was agreed. Each requirement moves to the
-section it belongs to in the change that makes it true, and NFR-06, by which nothing of the user
-leaves the machine, changes with the first of them.
+**Of this section, only connecting an account is built** (FR-77 up to where the notes go, and
+NFR-10), and no release has it: they are built with no credentials until the rest is done, and the
+sync has had a security review. It is what was agreed. Each requirement moves to the section it
+belongs to in the change that makes it true.
 
 It is made for one person who uses Notebook on more than one computer, one at a time. It costs
 nothing to them or to the project, and has no server of ours: the notes go from the computer to the
@@ -667,6 +669,21 @@ person's own Drive.
   without it no request is made. The sign-in opens in the browser. Notebook asks only for access to
   the files that it creates or that the user opens with it (the scope `drive.file`), never to the
   whole Drive. Disconnecting stops the sync and leaves the notes where they are, here and in Drive.
+  - The browser comes back to a port of this computer, open only during the sign-in, which only the
+    answer to that sign-in gets through. The user has ten minutes, and can give up in the settings.
+  - The settings say which account is connected, by its email, when it has to sign in again, and what
+    went wrong. A Notebook built with no credentials does not show the sync.
+  - Disconnecting forgets the access on this computer alone. It does not ask Google to revoke it, which
+    would disconnect the user's other computers too.
+  - In Drive, the notes are in a folder named "Notebook", which Notebook makes in "My Drive", with the
+    same folders as here. It is known by its ID, so the user may rename it or move it.
+  - Notes, folders and the images of `.images` are synced. Other files in the notes folder, such as
+    PDFs, stay on the computer.
+  - On a computer that has notes already, what is on one side alone goes to the other. When both have a
+    note with different text, that of Drive keeps the name and the one here stays beside it as a copy,
+    named as FR-79 says. Nothing is asked.
+  - A small cloud in the top bar shows while there is something to send, no connection or a problem, and
+    its tooltip says which. With everything up to date there is none.
 - **FR-78** **Checking.** Notebook looks for changes in Drive when it opens and when its window gets the
   focus, in the background: notes can be edited meanwhile.
   - A note that is in no tab, with nothing here left to send, is updated by itself.
