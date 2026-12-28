@@ -8,7 +8,7 @@ use super::ports::{Answer, Method, Request, Web};
 
 const FOLDER: &str = "application/vnd.google-apps.folder";
 
-/// What is in a file, for the tests, where its SHA-256 would be.
+/// What is in a file, for the tests, where its MD5 would be.
 #[must_use]
 pub fn sum(bytes: &[u8]) -> String {
     format!("#{}", String::from_utf8_lossy(bytes))
@@ -142,7 +142,7 @@ impl FakeDrive {
                 "id": it.id, "name": it.name, "mimeType": it.kind, "parents": [it.parent],
             });
             if it.kind != FOLDER {
-                entry["sha256Checksum"] = json!(sum(&it.bytes));
+                entry["md5Checksum"] = json!(sum(&it.bytes));
             }
             if !it.mark.is_null() {
                 entry["appProperties"] = json!({"notebook": it.mark});
@@ -202,7 +202,7 @@ impl FakeDrive {
         }
         let mut about = json!({"trashed": file.trashed, "mimeType": file.kind});
         if file.kind != FOLDER {
-            about["sha256Checksum"] = json!(sum(&file.bytes));
+            about["md5Checksum"] = json!(sum(&file.bytes));
         }
         ok(&about)
     }

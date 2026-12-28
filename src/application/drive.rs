@@ -62,7 +62,9 @@ struct Entry {
     name: String,
     mime_type: String,
     parents: Vec<String>,
-    sha256_checksum: String,
+    /// The only one that Drive always has: after its website changes a file, it
+    /// gives no SHA-256 of it.
+    md5_checksum: String,
     app_properties: Value,
     trashed: bool,
 }
@@ -93,7 +95,7 @@ impl<W: Web> Drive<'_, W> {
                 ("pageSize", "1000"),
                 (
                     "fields",
-                    "nextPageToken,incompleteSearch,files(id,name,mimeType,parents,sha256Checksum,appProperties)",
+                    "nextPageToken,incompleteSearch,files(id,name,mimeType,parents,md5Checksum,appProperties)",
                 ),
                 ("pageToken", &next),
             ]);
@@ -117,7 +119,7 @@ impl<W: Web> Drive<'_, W> {
             item: if it.mime_type == FOLDER {
                 Item::Folder
             } else {
-                Item::File(it.sha256_checksum)
+                Item::File(it.md5_checksum)
             },
             parent: it.parents.into_iter().next().unwrap_or_default(),
             id: it.id,
@@ -136,7 +138,7 @@ impl<W: Web> Drive<'_, W> {
     ///
     /// When Drive does not say.
     pub fn look(&self, id: &str) -> Result<Option<Item>, Trouble> {
-        let address = format!("{FILES}/{id}?fields=trashed,mimeType,sha256Checksum");
+        let address = format!("{FILES}/{id}?fields=trashed,mimeType,md5Checksum");
         let (status, body) = self.send(Method::Get, &address, None)?;
         if status == 404 {
             return Ok(None);
@@ -145,7 +147,7 @@ impl<W: Web> Drive<'_, W> {
         let item = if entry.mime_type == FOLDER {
             Item::Folder
         } else {
-            Item::File(entry.sha256_checksum)
+            Item::File(entry.md5_checksum)
         };
         Ok((!entry.trashed).then_some(item))
     }

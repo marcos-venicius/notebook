@@ -44,15 +44,19 @@ pub struct Scope {
     pub account: String,
     /// The notes folder here.
     pub folder: PathBuf,
-    /// The notes in tabs, by path: nothing is done to them here.
+    /// The notes in tabs, by path: nothing is done to them here. One that the
+    /// user asked to reload is not among them (FR-79).
     pub open: BTreeSet<String>,
 }
 
 /// What came of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Synced {
-    /// The notes in tabs that changed in Drive, by path.
+    /// The notes in tabs that changed in Drive, by path, whether or not they
+    /// changed here too.
     pub waiting: Vec<String>,
+    /// Why something could not be done, which did not keep the rest from it.
+    pub failed: Option<String>,
 }
 
 /// The two sides, and what they had.
@@ -64,7 +68,7 @@ pub struct Syncing<'a, W, S, L> {
     pub store: &'a S,
     /// Where the ledger is.
     pub kept: &'a L,
-    /// Gives a code of what is in a file: the SHA-256, as Drive has it.
+    /// Gives a code of what is in a file: the MD5, as Drive has it.
     pub sum: fn(&[u8]) -> String,
     /// What the copy of a note that changed on both sides is called after it:
     /// this computer and the day.
@@ -83,7 +87,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
     ///
     /// # Errors
     ///
-    /// When something could not be done. What was done before it stays done,
+    /// When it could not go on. What was done before it stays done,
     /// and the next time goes on from there.
     pub fn run(&self, scope: &Scope, is_over: &dyn Fn() -> bool) -> Result<Synced, Trouble> {
         let here = self.scan(&scope.folder)?;
@@ -115,7 +119,6 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         });
         let known: There = known.collect();
         let mut synced = Synced::default();
-        let mut failed = None;
         for step in plan(&here, &there, &known) {
             if is_over() {
                 break;
@@ -123,7 +126,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             let is_news = !matches!(step, Step::Learn(_) | Step::Forget(_));
             match self.take(step, scope, &here, &mut there, &mut ledger, &mut synced) {
                 // One that cannot be done does not keep the others from it.
-                Err(Trouble::Failed(why)) => failed = failed.or(Some(why)),
+                Err(Trouble::Failed(why)) => synced.failed = synced.failed.or(Some(why)),
                 done => done?,
             }
             if is_news {
@@ -131,7 +134,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             }
         }
         self.kept.save(&ledger)?;
-        failed.map_or(Ok(synced), |why| Err(Trouble::Failed(why)))
+        Ok(synced)
     }
 
     /// What is in the notes folder. A link is left out, whatever it leads to:
@@ -234,26 +237,24 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 there.remove(&path);
                 ledger.items.remove(&path);
             }
-            Step::Fetch(path)
-            | Step::Clash(path)
-            | Step::MoveHere(path, _)
-            | Step::TrashHere(path)
-                if is_open(&path) =>
-            {
-                synced.waiting.push(path);
-            }
+            Step::Fetch(path) | Step::Clash(path) if is_open(&path) => synced.waiting.push(path),
+            // It is still what the tab shows: this waits for it to close.
+            Step::MoveHere(path, _) | Step::TrashHere(path) if is_open(&path) => {}
             Step::Fetch(path) => {
+                let bytes = self.download(&path, there)?;
                 if self.is_inside(scope, &path)
                     && self.now(scope, &path)? == here.get(&path).cloned()
                 {
-                    self.fetch(path, scope, there, ledger)?;
+                    self.put(path, &bytes, scope, there, ledger)?;
                 }
             }
             Step::Clash(path) => {
+                // Before anything is moved, so that the note is never missing.
+                let bytes = self.download(&path, there)?;
                 let place = scope.folder.join(&path);
                 let copy = self.copy_of(scope, &path);
                 self.store.rename(&place, &scope.folder.join(copy))?;
-                self.fetch(path, scope, there, ledger)?;
+                self.put(path, &bytes, scope, there, ledger)?;
             }
             Step::MoveHere(from, to) => {
                 let is_free = self.is_inside(scope, &to) && self.now(scope, &to)?.is_none();
@@ -353,10 +354,26 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         Ok((parent, name.to_owned()))
     }
 
-    /// Brings what is at `path` in Drive.
-    fn fetch(
+    /// What is in the file at `path` in Drive; nothing for a folder.
+    fn download(&self, path: &str, there: &There) -> Result<Vec<u8>, Trouble> {
+        let Some((id, Item::File(sum))) = there.get(path) else {
+            return Ok(Vec::new());
+        };
+        let bytes = self.drive.fetch(id)?;
+        // It changed again since it was listed, or came broken. Said, so that
+        // it is tried again and no one takes it as here.
+        if (self.sum)(&bytes) == *sum {
+            Ok(bytes)
+        } else {
+            Err(Trouble::Failed(format!("{path}: MD5")))
+        }
+    }
+
+    /// Puts at `path` the `bytes` that came from Drive.
+    fn put(
         &self,
         path: String,
+        bytes: &[u8],
         scope: &Scope,
         there: &There,
         ledger: &mut Ledger,
@@ -367,14 +384,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         let place = scope.folder.join(&path);
         match item {
             Item::Folder => self.store.create_folder(&place)?,
-            Item::File(sum) => {
-                let bytes = self.drive.fetch(id)?;
-                // It changed again since it was listed, or came broken.
-                if (self.sum)(&bytes) != *sum {
-                    return Ok(());
-                }
-                self.store.write(&place, &bytes)?;
-            }
+            Item::File(_) => self.store.write(&place, bytes)?,
         }
         learn(ledger, path, id.clone(), item);
         Ok(())
@@ -614,9 +624,8 @@ mod tests {
         (&one.disk).rename(from, Path::new("/n/d.md")).unwrap();
         one.settle(&drive);
         let before = two.tree();
-        let mut waiting = two.sync(&drive).unwrap().waiting;
-        waiting.sort();
-        assert_eq!(waiting, ["A/b.md", "a.md", "c.md"]);
+        // Only what changed is told: one moved or deleted there is as it was.
+        assert_eq!(two.sync(&drive).unwrap().waiting, ["a.md"]);
         assert_eq!(two.tree(), before);
         // One changed on both sides waits too.
         two.put("a.md=mine");
@@ -627,6 +636,12 @@ mod tests {
                 .contains(&"a.md".to_owned())
         );
         assert!(two.tree().contains(&"a.md=mine".to_owned()));
+        // Once the user asks for it, what is here goes to a copy beside it.
+        two.open.remove("a.md");
+        assert_eq!(two.sync(&drive), Ok(Synced::default()));
+        let tree = two.tree();
+        assert!(tree.contains(&"a.md=changed".to_owned()));
+        assert!(tree.contains(&"a (pc, 2026-12-28).md=mine".to_owned()));
         // What changes here alone goes, in a tab or not.
         let (one, _, drive) = self::two();
         one.put("a.md=changed");
@@ -826,8 +841,11 @@ mod tests {
             *drive.refuses.borrow_mut() = Some((0, Ok(error(400, "badName"))));
         });
         *drive.once.borrow_mut() = true;
-        let failed = Trouble::Failed("HTTP 400 badName".to_owned());
-        assert_eq!(one.sync(&drive), Err(failed));
+        let failed = Synced {
+            failed: Some("HTTP 400 badName".to_owned()),
+            ..Synced::default()
+        };
+        assert_eq!(one.sync(&drive), Ok(failed));
         assert_eq!(drive.tree(), ["b.md=2", "c.md=3"]);
     }
 
@@ -889,10 +907,45 @@ mod tests {
         meanwhile(&drive, "alt=media", |drive| {
             drive.change("a.md", |it| it.bytes = b"again".to_vec());
         });
-        two.sync(&drive).unwrap();
+        let failed = Some("a.md: MD5".to_owned());
+        assert_eq!(two.sync(&drive).unwrap().failed, failed);
         assert_eq!(two.tree(), NOTES);
         two.settle(&drive);
         assert!(two.tree().contains(&"a.md=again".to_owned()));
+        // Nor is what is here moved to make room for it.
+        two.put("a.md=mine");
+        one.settle(&drive);
+        one.put("a.md=theirs");
+        one.settle(&drive);
+        meanwhile(&drive, "alt=media", |drive| {
+            drive.change("a.md", |it| it.bytes = b"broken".to_vec());
+        });
+        let before = two.tree();
+        assert_eq!(two.sync(&drive).unwrap().failed, failed);
+        assert_eq!(two.tree(), before);
+        two.sync(&drive).unwrap();
+        two.settle(&drive);
+        assert!(two.tree().contains(&"a.md=broken".to_owned()));
+        assert!(
+            two.tree()
+                .contains(&"a (pc, 2026-12-28).md=mine".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_note_saved_while_it_comes_is_not_written_over() {
+        let (one, two, drive) = two();
+        one.put("a.md=theirs");
+        one.settle(&drive);
+        let disk = two.disk;
+        meanwhile(&drive, "alt=media", |_| disk.put("/n/a.md", b"mine"));
+        two.sync(&drive).unwrap();
+        assert!(two.tree().contains(&"a.md=mine".to_owned()));
+        two.sync(&drive).unwrap();
+        two.settle(&drive);
+        let tree = two.tree();
+        assert!(tree.contains(&"a.md=theirs".to_owned()), "{tree:?}");
+        assert!(tree.contains(&"a (pc, 2026-12-28).md=mine".to_owned()));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 // and where to cut is in ../lib/columns.js.
 
 import { columnsIn, cutOf } from "../lib/columns.js";
+import { isRefused } from "../lib/frozen.js";
 import { scrollToShow } from "../lib/scrolling.js";
 import { GLIDE, scaleAt, scaleOf } from "../lib/zoom.js";
 import { EditorSelection, EditorView, Prec } from "../vendor/codemirror.js";
@@ -123,6 +124,9 @@ export class Columns {
   }
 
   take(transactions) {
+    if (transactions.some(isRefused)) {
+      return;
+    }
     this.state = transactions.at(-1).state;
     for (const { changes, scrollIntoView } of transactions) {
       this.top = { ...this.top, pos: changes.mapPos(this.top.pos) };

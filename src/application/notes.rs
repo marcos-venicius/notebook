@@ -23,7 +23,7 @@ pub enum SaveError {
     /// The file could not be written, and is as it was.
     Unwritable(io::Error),
     /// The file changed on disk, and the user has not said yet whether what
-    /// is there may be lost.
+    /// is there may be lost; or the one of Drive is about to be there.
     Changed,
 }
 
@@ -37,6 +37,18 @@ pub enum Disk {
     Changed(Vec<u8>),
     /// It is no longer there.
     Gone,
+}
+
+/// How an open note stands against the one in Drive (FR-79).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Elsewhere {
+    /// As far as is known, that one did not change.
+    #[default]
+    Same,
+    /// It changed on another computer: this one is not to be edited.
+    Changed,
+    /// It changed, and is on its way here, as the user asked.
+    Coming,
 }
 
 /// A note in a tab. Its text lives in the page, which says when it is not
@@ -54,6 +66,8 @@ pub struct OpenNote {
     disk: Disk,
     /// The user was told the file is gone, and closed the notice.
     told: bool,
+    /// How it stands against the one in Drive.
+    elsewhere: Elsewhere,
     /// Whether it has changes not saved (FR-31).
     pub modified: bool,
     /// Whether the user asked to see it although it is locked (FR-70).
@@ -98,14 +112,28 @@ impl OpenNote {
         (self.disk != Disk::Gone).then(|| self.form.text())
     }
 
-    /// What there is to tell of the file (FR-34).
+    /// What there is to tell of the file (FR-34), and of the one in Drive
+    /// (FR-79). What another program did here is settled first.
     #[must_use]
     pub fn notice(&self) -> Option<&'static str> {
-        match self.disk {
-            Disk::Changed(_) => Some("changed"),
-            Disk::Gone if !self.told => Some("gone"),
-            Disk::Gone | Disk::Same => None,
+        match (&self.disk, self.elsewhere) {
+            (_, Elsewhere::Coming) => Some("coming"),
+            (Disk::Changed(_), _) => Some("changed"),
+            (_, Elsewhere::Changed) => Some("elsewhere"),
+            (Disk::Gone, _) if !self.told => Some("gone"),
+            (Disk::Gone | Disk::Same, _) => None,
         }
+    }
+
+    /// How it stands against the one in Drive.
+    #[must_use]
+    pub const fn elsewhere(&self) -> Elsewhere {
+        self.elsewhere
+    }
+
+    /// Takes how it stands against the one in Drive.
+    pub const fn stand(&mut self, elsewhere: Elsewhere) {
+        self.elsewhere = elsewhere;
     }
 
     /// Looks at the file again, and says whether how it stands changed.
@@ -113,6 +141,10 @@ impl OpenNote {
         let Some(path) = &self.path else {
             return false;
         };
+        // What the sync does to its file is looked at once that is done.
+        if self.elsewhere == Elsewhere::Coming {
+            return false;
+        }
         let disk = match store.read(path) {
             Ok(bytes) if bytes == self.known => Disk::Same,
             Ok(bytes) => Disk::Changed(bytes),
@@ -144,7 +176,8 @@ impl OpenNote {
         path: impl FnOnce() -> PathBuf,
     ) -> Result<(), SaveError> {
         self.look(store);
-        if matches!(self.disk, Disk::Changed(_)) {
+        // What is on its way from Drive may be in the file already.
+        if matches!(self.disk, Disk::Changed(_)) || self.elsewhere == Elsewhere::Coming {
             return Err(SaveError::Changed);
         }
         if self.path.is_none() {

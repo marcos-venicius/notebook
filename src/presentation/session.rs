@@ -12,11 +12,11 @@ use crate::application::desk::{Choice, Closed, Closing, Desk, Opened};
 use crate::application::drive::Trouble;
 use crate::application::images::{NotBrought, NotCleaned};
 use crate::application::manager::{Entry, Moved, Refusal};
-use crate::application::notes::{OpenError, OpenNote, SaveError};
+use crate::application::notes::{Elsewhere, OpenError, OpenNote, SaveError};
 use crate::application::ports::{Archive, ArchiveError, NoteStore, Store};
 use crate::application::settings::{Language, LanguageChoice, Settings, Theme};
 use crate::application::state::{Geometry, KeptTab, State, View};
-use crate::application::syncing::Scope;
+use crate::application::syncing::{Scope, Synced};
 use crate::application::transfer::{Keep, Profile, inspect};
 use crate::domain::images::file_of;
 use crate::domain::link::{is_web_address, note_path};
@@ -290,7 +290,10 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         }
         self.outgoing.unsent |= changed;
         let folder = self.desk.folder();
-        let paths = self.desk.tabs().iter().filter_map(|it| it.content.path());
+        let tabs = self.desk.tabs().iter().map(|tab| &tab.content);
+        // One that the user asked for is not to be left as it is (FR-79).
+        let staying = tabs.filter(|note| note.elsewhere() != Elsewhere::Coming);
+        let paths = staying.filter_map(OpenNote::path);
         let inside = paths.filter_map(|path| path.strip_prefix(folder).ok()?.to_str());
         Some(Effect::Cloud(Order::Sync {
             scope: Scope {
@@ -538,10 +541,10 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             }
             Message::CancelConnect => vec![Effect::Cloud(Order::Cancel)],
             Message::Disconnect if self.state.account.take().is_some() => {
-                self.sync = Sync::Out;
-                self.outgoing.unsent = false;
+                let mut effects = self.part();
                 self.keep(true);
-                vec![self.told_sync(None, None), Effect::Cloud(Order::Disconnect)]
+                effects.push(Effect::Cloud(Order::Disconnect));
+                effects
             }
             message => self.act_on_tabs(message),
         }
@@ -556,8 +559,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             // One disconnected meanwhile stays so.
             News::Access(here) => {
                 if !here && self.sync != Sync::Waiting {
-                    self.sync = Sync::Out;
-                    self.outgoing.unsent = false;
+                    return self.part();
                 }
             }
             News::Connected { email, kept } => {
@@ -569,6 +571,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 return effects;
             }
             News::Notes(standing) => return self.stand(standing),
+            News::Synced(synced) => return self.compare(synced),
             News::Left => return self.leave(),
             News::NotConnected(why) => {
                 self.sync = Sync::Out;
@@ -586,17 +589,84 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         vec![self.told_sync(problem, reason)]
     }
 
-    /// Says how the notes here and in Drive are.
-    fn stand(&mut self, standing: Standing) -> Vec<Effect> {
+    /// There is no way to Drive any more.
+    fn part(&mut self) -> Vec<Effect> {
+        self.sync = Sync::Out;
+        self.outgoing.unsent = false;
+        self.desk.part();
+        let mut effects = vec![self.told_sync(None, None), self.tabs()];
+        effects.extend(self.look_at_all());
+        effects
+    }
+
+    /// The notes were synced: takes what came of it to the open ones (FR-79).
+    fn compare(&mut self, synced: Synced) -> Vec<Effect> {
+        // One disconnected meanwhile has nothing to say.
+        if !matches!(self.sync, Sync::In { .. }) {
+            return Vec::new();
+        }
+        let Synced { waiting, failed } = synced;
+        let folder = self.desk.folder();
+        let changed = waiting.iter().map(|path| folder.join(path)).collect();
+        let arrived = self.desk.compare(&changed, failed.is_none());
+        let mut effects = if let Some(why) = failed {
+            self.stand(Standing::Stopped(Trouble::Failed(why)))
+        } else {
+            self.outgoing.unsent = false;
+            let state = "same";
+            vec![Effect::Tell(Reply::Standing {
+                state,
+                reason: None,
+            })]
+        };
+        effects.push(self.tabs());
+        if !arrived.is_empty() {
+            for (id, taken) in arrived {
+                effects.extend(self.taken(id, &taken).map(Effect::Tell));
+            }
+            effects.extend(self.refresh());
+            // The copy of what was here is still to be sent.
+            effects.extend(self.order_sync(true));
+        }
+        effects
+    }
+
+    /// What to tell of the note in tab `id`, `taken` from its file.
+    fn taken(&self, id: u64, taken: &Result<(), OpenError>) -> Option<Reply> {
+        match taken {
+            Ok(()) => self.load(id).or_else(|| self.on_disk(id)),
+            Err(_) => Some(Reply::NotText { id }),
+        }
+    }
+
+    /// Has the note in tab `id` taken from Drive, once `text`, when it is not
+    /// saved, is in its file: the sync keeps that as a copy (FR-79).
+    fn take(&mut self, id: u64, text: Option<String>) -> Vec<Effect> {
+        if !self.desk.is_behind(id) {
+            return vec![self.tabs()];
+        }
+        let mut saved = None;
+        if let Some(text) = text {
+            if let Err(error) = self.desk.save(id, text) {
+                return self.tabs_and(Some(not_saved(id, &error)));
+            }
+            self.outgoing.unsent = true;
+            saved = Some(Reply::Saved { id });
+        }
+        self.desk.expect(id);
+        let mut effects = self.refresh();
+        effects.extend(self.tabs_and(saved));
+        effects.extend(self.order_sync(false));
+        effects
+    }
+
+    /// Says what keeps the notes here and in Drive from being the same.
+    fn stand(&self, standing: Standing) -> Vec<Effect> {
         // One disconnected meanwhile has nothing to say.
         if !matches!(self.sync, Sync::In { .. }) {
             return Vec::new();
         }
         let (state, reason) = match standing {
-            Standing::Same => {
-                self.outgoing.unsent = false;
-                ("same", None)
-            }
             Standing::Sending => ("sending", None),
             Standing::Stopped(Trouble::Offline(_)) => ("offline", None),
             Standing::Stopped(Trouble::Full) => ("full", None),
@@ -713,12 +783,10 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 return effects;
             }
             Message::Reload { id } => {
-                let reply = match self.desk.reload(id) {
-                    Ok(()) => self.load(id),
-                    Err(_) => Some(Reply::NotText { id }),
-                };
-                return self.tabs_and(reply);
+                let taken = self.desk.reload(id);
+                return self.tabs_and(self.taken(id, &taken));
             }
+            Message::Take { id, text } => return self.take(id, text),
             Message::Keep { id } => {
                 if let Some(note) = self.desk.tabs_mut().get_mut(id) {
                     note.keep();
@@ -2614,6 +2682,155 @@ mod tests {
         vec![Effect::Tell(Reply::Standing { state, reason })]
     }
 
+    /// The notes were synced, with these in tabs changed in Drive.
+    fn synced(waiting: &[&str], failed: Option<&str>) -> News {
+        News::Synced(Synced {
+            waiting: waiting.iter().map(|&it| it.to_owned()).collect(),
+            failed: failed.map(str::to_owned),
+        })
+    }
+
+    /// The tabs with the note `a.md` alone, and its notice.
+    fn alone(modified: bool, notice: Option<&'static str>) -> Effect {
+        tabs(1, &[(1, "a.md", modified, notice)])
+    }
+
+    /// A session with the note `a.md` in its tab, which changed in Drive.
+    fn behind(store: &Memory) -> Test<'_> {
+        store.put("/notes/a.md", b"mine");
+        let mut session = on(store);
+        session.receive(open("a.md"));
+        let effects = session.hear(synced(&["a.md"], None));
+        assert_eq!(effects[1..], [alone(false, Some("elsewhere"))]);
+        session
+    }
+
+    fn take(text: Option<&str>) -> Message {
+        Message::Take {
+            id: 1,
+            text: text.map(str::to_owned),
+        }
+    }
+
+    fn loaded(text: &str) -> Effect {
+        let text = text.to_owned();
+        Effect::Tell(Reply::Load { id: 1, text })
+    }
+
+    #[test]
+    fn a_note_changed_on_another_computer_is_taken_from_drive() {
+        let store = Memory::default();
+        let mut session = behind(&store);
+        // The sync may do to it what it does to those in no tab.
+        let coming = alone(false, Some("coming"));
+        assert_eq!(session.receive(take(None)), [coming.clone(), sync_now(&[])]);
+        // Its file changes before the sync is done, and nothing is made of it.
+        store.put("/notes/a.md", b"theirs");
+        assert_eq!(session.look(&["/notes/a.md".into()]), []);
+        let refused = Reply::NotSaved {
+            id: 1,
+            reason: None,
+        };
+        let effects = session.receive(save(1, "old"));
+        assert!(effects.contains(&Effect::Tell(refused)), "{effects:?}");
+        assert_eq!(store.get("/notes/a.md").unwrap(), b"theirs");
+        // One that could not come is still on its way, and not asked for twice.
+        let effects = session.hear(synced(&[], Some("why")));
+        assert_eq!(effects[1..], std::slice::from_ref(&coming)[..]);
+        assert_eq!(session.receive(take(None)), [coming]);
+        assert_eq!(
+            session.hear(synced(&[], None))[1..],
+            [alone(false, None), loaded("theirs"), sync_soon(&["a.md"])]
+        );
+    }
+
+    #[test]
+    fn what_was_not_saved_is_before_taking_the_note_from_drive() {
+        let store = Memory::default();
+        let mut session = behind(&store);
+        session.receive(modified(1));
+        assert_eq!(
+            session.receive(take(Some("typed"))),
+            [
+                alone(false, Some("coming")),
+                Effect::Tell(Reply::Saved { id: 1 }),
+                sync_now(&[])
+            ]
+        );
+        assert_eq!(store.get("/notes/a.md").unwrap(), b"typed");
+        // Closing waits for it to be done.
+        assert!(session.close().contains(&Effect::Linger));
+        // One that cannot be saved is not lost to what is in Drive.
+        let store = Memory::default();
+        let mut session = behind(&store);
+        session.receive(modified(1));
+        store.refuse(true);
+        let effects = session.receive(take(Some("typed")));
+        assert_eq!(effects[0], alone(true, Some("elsewhere")));
+        assert!(matches!(
+            effects[1..],
+            [Effect::Tell(Reply::NotSaved { id: 1, .. })]
+        ));
+    }
+
+    #[test]
+    fn what_is_on_disk_is_settled_before_what_is_in_drive() {
+        let store = Memory::default();
+        let mut session = behind(&store);
+        store.put("/notes/a.md", b"other");
+        session.look(&["/notes/a.md".into()]);
+        assert_eq!(session.tabs(), alone(false, Some("changed")));
+        session.receive(Message::Reload { id: 1 });
+        assert_eq!(session.tabs(), alone(false, Some("elsewhere")));
+    }
+
+    #[test]
+    fn a_note_that_is_not_behind_is_not_taken() {
+        let store = Memory::default();
+        let mut session = behind(&store);
+        session.hear(synced(&[], None));
+        assert_eq!(session.receive(take(Some("b"))), [alone(false, None)]);
+        assert_eq!(store.get("/notes/a.md").unwrap(), b"mine");
+    }
+
+    #[test]
+    fn a_note_deleted_on_its_way_says_so() {
+        let store = Memory::default();
+        let mut session = behind(&store);
+        session.receive(take(None));
+        store.remove("/notes/a.md");
+        let effects = session.hear(synced(&[], None));
+        assert_eq!(
+            effects[1..3],
+            [alone(false, Some("gone")), on_disk(1, None)]
+        );
+        store.put("/notes/a.md", &[0xff]);
+        let mut session = behind(&store);
+        session.receive(take(None));
+        store.put("/notes/a.md", &[0xff]);
+        let effects = session.hear(synced(&[], None));
+        assert_eq!(effects[1], alone(false, Some("changed")));
+        assert!(effects.contains(&Effect::Tell(Reply::NotText { id: 1 })));
+    }
+
+    #[test]
+    fn with_no_account_no_note_waits_for_drive() {
+        let store = Memory::default();
+        let mut session = behind(&store);
+        let effects = session.receive(Message::Disconnect);
+        assert!(effects.contains(&alone(false, None)), "{effects:?}");
+        // One that had come already is told as any change on disk.
+        let mut session = behind(&store);
+        session.receive(take(None));
+        store.put("/notes/a.md", b"theirs");
+        let effects = session.hear(News::Access(false));
+        assert_eq!(effects[1], alone(false, None));
+        assert_eq!(
+            effects[2..],
+            [alone(false, Some("changed")), on_disk(1, Some("mine"))]
+        );
+    }
+
     #[test]
     fn a_notebook_with_no_sync_says_nothing_of_it() {
         let store = Memory::default();
@@ -2654,6 +2871,7 @@ mod tests {
             session.receive(Message::Disconnect),
             [
                 Effect::Tell(sync("off", None)),
+                tabs(1, &[(1, "Untitled", false, None)]),
                 Effect::Cloud(Order::Disconnect)
             ]
         );
@@ -2679,7 +2897,7 @@ mod tests {
             [Effect::Tell(sync("on", Some(ANA)))]
         );
         assert_eq!(
-            session.hear(News::Access(false)),
+            session.hear(News::Access(false))[..1],
             [Effect::Tell(sync("again", Some(ANA)))]
         );
         // An answer that comes late does not stop a sign-in.
@@ -2833,10 +3051,7 @@ mod tests {
         });
         let is_cloud = |it: &Effect| matches!(it, Effect::Cloud(_));
         assert!(!session.return_to().iter().any(is_cloud));
-        assert_eq!(
-            session.hear(News::Notes(Standing::Same)),
-            standing("same", None)
-        );
+        assert_eq!(session.hear(synced(&[], None))[..1], standing("same", None));
         assert!(session.return_to().iter().any(is_cloud));
     }
 
@@ -2855,12 +3070,15 @@ mod tests {
             (Standing::Stopped(Trouble::Busy), "busy", None),
             (Standing::Stopped(Trouble::Full), "full", None),
             (Standing::Stopped(failed()), "stopped", Some("why")),
-            (Standing::Same, "same", None),
         ] {
             assert_eq!(session.hear(News::Notes(it)), standing(state, reason));
         }
+        let failed = session.hear(synced(&[], Some("why")));
+        assert_eq!(failed[..1], standing("stopped", Some("why")));
+        assert_eq!(session.hear(synced(&[], None))[..1], standing("same", None));
         session.receive(Message::Disconnect);
         assert_eq!(session.hear(News::Notes(Standing::Sending)), []);
+        assert_eq!(session.hear(synced(&[], None)), []);
     }
 
     #[test]
@@ -2884,7 +3102,7 @@ mod tests {
         // Opened again before that, it stays.
         session.stay();
         assert_eq!(session.leave(), []);
-        session.hear(News::Notes(Standing::Same));
+        session.hear(synced(&[], None));
         assert_eq!(session.close(), [Effect::Exit]);
         // With no account any more, there is nothing to wait for.
         save(&mut session);

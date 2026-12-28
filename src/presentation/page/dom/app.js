@@ -2,6 +2,7 @@
 // the notes, the manager, the bar and the dialogs to Rust, which decides
 // (presentation/session.rs).
 
+import { isFrozen } from "../lib/bar.js";
 import { translator } from "../lib/i18n.js";
 import { isForRust } from "../lib/images.js";
 import { lockStep, revealStep, Uses } from "../lib/private.js";
@@ -152,6 +153,10 @@ const closing = new CloseQuestion(t, (choice, ids) => {
 const bar = new Bar(t, (action) => {
   if (action === "forget") {
     fail(active.id, undefined);
+  } else if (action === "take") {
+    // What is not saved is, for the sync to keep it as a copy (FR-79).
+    const text = active.modified ? editor.textToSave(active.id) : null;
+    send({ type: action, id: active.id, text });
   } else {
     send({ type: action, id: active.id });
   }
@@ -405,6 +410,9 @@ const replies = {
     editor.keepOnly(tabs.map((tab) => tab.id));
     // The images of a private note are not asked for while it is hidden.
     editor.show(id, active.hidden ? null : active.folder);
+    for (const tab of tabs) {
+      editor.freeze(tab.id, isFrozen(tab));
+    }
     gate.draw(active);
     if (active.hidden) {
       // Nothing of a private note stays in sight.

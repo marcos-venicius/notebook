@@ -34,6 +34,8 @@
   "bar.gone": "The note's file is no longer on disk. Saving writes it again.",
   "bar.not_saved": "Could not save the note: {reason}",
   "bar.not_text": "What is on disk is not text, so the note stayed as it was.",
+  "bar.elsewhere": "This note changed on another computer. To go on editing, reload it: what you have here and was not sent stays beside it, as a copy.",
+  "bar.coming": "Reloading the note from Google Drive…",
   "bar.reload": "Reload",
   "bar.reload_discard": "Reload and lose the changes",
   "bar.keep": "Keep my changes",

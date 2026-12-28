@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { barOf } from "./bar.js";
+import { barOf, isFrozen } from "./bar.js";
 
 const t = (key) => key;
 
@@ -33,6 +33,22 @@ test("a file that is gone", () => {
     buttons: [],
     close: "keep",
   });
+});
+
+test("a note that changed on another computer is only reloaded", () => {
+  for (const modified of [false, true]) {
+    assert.deepEqual(barOf(t, { notice: "elsewhere", modified }), {
+      text: "bar.elsewhere",
+      buttons: [{ action: "take", label: "bar.reload" }],
+      close: null,
+    });
+    const coming = { text: "bar.coming", buttons: [], close: null };
+    assert.deepEqual(barOf(t, { notice: "coming", modified }), coming);
+  }
+  const frozen = [null, "changed", "gone", "elsewhere", "coming"].filter((notice) =>
+    isFrozen({ notice }),
+  );
+  assert.deepEqual(frozen, ["elsewhere", "coming"]);
 });
 
 test("what failed comes first", () => {

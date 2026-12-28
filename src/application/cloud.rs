@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use super::drive::{Drive, Trouble};
 use super::ports::{Answer, Door, Method, NoteStore, Request, Store, Vault, Web};
-use super::syncing::{Ledger, Scope, Syncing};
+use super::syncing::{Ledger, Scope, Synced, Syncing};
 use crate::domain::sign_in::{Brought, SCOPE, brought, form, page};
 
 const TOKENS: &str = "https://oauth2.googleapis.com/token";
@@ -102,8 +102,10 @@ pub enum News {
     NotConnected(Why),
     /// The access could not be taken out of the keyring, for this reason.
     NotForgotten(String),
-    /// How the notes stand.
+    /// How the notes stand, until they are synced.
     Notes(Standing),
+    /// The notes here and in Drive are the same, but for what this says.
+    Synced(Synced),
     /// There is no more to do before closing.
     Left,
 }
@@ -111,8 +113,6 @@ pub enum News {
 /// How the notes here and in Drive are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
-    /// The same.
-    Same,
     /// Something here is about to be sent, or being sent.
     Sending,
     /// Something keeps them from being the same. It is tried again later.
@@ -126,7 +126,7 @@ pub struct Notes<S, L> {
     pub store: S,
     /// Where the ledger is.
     pub ledger: L,
-    /// Gives the SHA-256 of what is in a file.
+    /// Gives the MD5 of what is in a file, which is what Drive says of it.
     pub sum: fn(&[u8]) -> String,
     /// What a copy is called after the note: this computer and the day.
     pub copy: fn() -> String,
@@ -292,16 +292,26 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             return;
         }
         match result {
-            Ok(()) => tell(News::Notes(Standing::Same)),
+            Ok(synced) => {
+                if synced.failed.is_some() {
+                    work.due = Some((scope, self.later()));
+                }
+                tell(News::Synced(synced));
+            }
             Err(Trouble::SignedOut) => {
                 work.refresh = None;
                 tell(News::Access(false));
             }
             Err(trouble) => {
-                work.due = Some((scope, Instant::now() + self.pause * TIMES_TO_WAIT));
+                work.due = Some((scope, self.later()));
                 tell(News::Notes(Standing::Stopped(trouble)));
             }
         }
+    }
+
+    /// When to try again what was stopped.
+    fn later(&self) -> Instant {
+        Instant::now() + self.pause * TIMES_TO_WAIT
     }
 
     fn try_sync(
@@ -309,7 +319,7 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
         scope: &Scope,
         orders: &Receiver<Order>,
         work: &mut Work,
-    ) -> Result<(), Trouble> {
+    ) -> Result<Synced, Trouble> {
         let access = match work.access.take() {
             Some(access) => access,
             None => self.renew(work)?,
@@ -331,7 +341,7 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
         };
         let result = syncing.run(scope, &is_over);
         work.access = Some(access);
-        result.map(|_| ())
+        result
     }
 
     /// Another access, for the one that ended.
@@ -798,7 +808,10 @@ mod tests {
         news.into_inner()
     }
 
-    const SAME: News = News::Notes(Standing::Same);
+    const SAME: News = News::Synced(Synced {
+        waiting: Vec::new(),
+        failed: None,
+    });
     const SENDING: News = News::Notes(Standing::Sending);
 
     fn stopped(trouble: Trouble) -> News {
@@ -885,6 +898,25 @@ mod tests {
             assert!(start.elapsed() >= Duration::from_millis(120));
             assert_eq!(cloud.web.drive.tree(), ["a.md=1"]);
         }
+    }
+
+    #[test]
+    fn a_file_that_cannot_go_is_tried_again() {
+        let mut cloud = whole();
+        cloud.pause = Duration::from_millis(20);
+        let refuse = |drive: &FakeDrive| {
+            *drive.refuses.borrow_mut() = Some((0, Ok(error(400, "badName"))));
+        };
+        *cloud.web.drive.once.borrow_mut() = true;
+        *cloud.web.drive.meanwhile.borrow_mut() = Some(("uploadType".to_owned(), Box::new(refuse)));
+        let failed = News::Synced(Synced {
+            failed: Some("HTTP 400 badName".to_owned()),
+            ..Synced::default()
+        });
+        let start = Instant::now();
+        assert_eq!(told(&cloud, &[order(false)], 2), [failed, SAME]);
+        assert!(start.elapsed() >= Duration::from_millis(120));
+        assert_eq!(cloud.web.drive.tree(), ["a.md=1"]);
     }
 
     #[test]

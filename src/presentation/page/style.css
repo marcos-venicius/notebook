@@ -2105,6 +2105,11 @@ body:has(#menu:not([hidden])) #note .cell.open {
   background: var(--strong);
 }
 
+/* In a note that cannot be edited (FR-79) they would do nothing. */
+#note [aria-readonly="true"] .add {
+  display: none;
+}
+
 #note .table:is(:hover, :focus-within) .add {
   opacity: 1;
 }

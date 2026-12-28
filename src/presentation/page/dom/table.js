@@ -175,7 +175,7 @@ class DrawnTable {
       this.body.addEventListener("mousedown", (event) => this.press(event));
       this.body.addEventListener("contextmenu", (event) => {
         const cell = this.cellOf(event);
-        if (cell) {
+        if (cell && !this.view.state.readOnly) {
           this.goTo(event, cell);
           this.menu({ x: event.clientX, y: event.clientY });
         }

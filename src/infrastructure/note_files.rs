@@ -58,7 +58,10 @@ impl NoteStore for NoteFiles {
 
     fn mark(&self, bytes: &[u8]) -> (String, String) {
         let time = DateTime::now_utc().and_then(|now| now.format("%Y%m%dT%H%M%SZ"));
-        let code = sum(bytes).chars().take(8).collect();
+        let code = digest(ChecksumType::Sha256, bytes)
+            .chars()
+            .take(8)
+            .collect();
         (time.map(String::from).unwrap_or_default(), code)
     }
 
@@ -77,10 +80,14 @@ impl NoteStore for NoteFiles {
     }
 }
 
-/// The SHA-256 of `bytes`.
+/// The MD5 of `bytes`, to tell whether two files are the same, as Drive does.
 #[must_use]
 pub fn sum(bytes: &[u8]) -> String {
-    let sum = Checksum::new(ChecksumType::Sha256).and_then(|mut sum| {
+    digest(ChecksumType::Md5, bytes)
+}
+
+fn digest(kind: ChecksumType, bytes: &[u8]) -> String {
+    let sum = Checksum::new(kind).and_then(|mut sum| {
         sum.update(bytes);
         sum.string()
     });
@@ -194,7 +201,7 @@ mod tests {
 
     #[test]
     fn the_code_of_a_file_is_the_one_of_drive() {
-        let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let expected = "900150983cd24fb0d6963f7d28e17f72";
         assert_eq!(sum(b"abc"), expected);
     }
 

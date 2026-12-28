@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::notes::{OpenError, OpenNote, SaveError};
+use super::notes::{Elsewhere, OpenError, OpenNote, SaveError};
 use super::ports::NoteStore;
 use crate::domain::names::{EXTENSION, first_free};
 use crate::domain::tabs::{Tab, Tabs, Which};
@@ -254,6 +254,61 @@ impl<S: NoteStore> Desk<S> {
     /// As [`OpenNote::reload`].
     pub fn reload(&mut self, id: u64) -> Result<(), OpenError> {
         self.tabs.get_mut(id).map_or(Ok(()), OpenNote::reload)
+    }
+
+    /// Whether the note in tab `id` waits for the user to take the one of
+    /// another computer, in Drive (FR-79).
+    #[must_use]
+    pub fn is_behind(&self, id: u64) -> bool {
+        let note = self.tabs.get(id);
+        note.is_some_and(|note| note.elsewhere() == Elsewhere::Changed)
+    }
+
+    /// The note in tab `id` is to be taken from Drive.
+    pub fn expect(&mut self, id: u64) {
+        if let Some(note) = self.tabs.get_mut(id) {
+            note.stand(Elsewhere::Coming);
+        }
+    }
+
+    /// Takes which open notes changed in Drive, the files `changed`. Those that
+    /// were on their way are here when all that could come `came`: gives their
+    /// tabs, each with what taking it from its file led to.
+    pub fn compare(
+        &mut self,
+        changed: &BTreeSet<PathBuf>,
+        came: bool,
+    ) -> Vec<(u64, Result<(), OpenError>)> {
+        let ids: Vec<u64> = self.tabs.iter().map(Tab::id).collect();
+        let mut arrived = Vec::new();
+        for id in ids {
+            let Some(note) = self.tabs.get_mut(id) else {
+                continue;
+            };
+            let has_changed = note.path().is_some_and(|path| changed.contains(path));
+            if note.elsewhere() != Elsewhere::Coming {
+                note.stand(if has_changed {
+                    Elsewhere::Changed
+                } else {
+                    Elsewhere::Same
+                });
+            } else if came && !has_changed {
+                note.stand(Elsewhere::Same);
+                note.look(&self.store);
+                arrived.push((id, note.reload()));
+            }
+        }
+        arrived
+    }
+
+    /// Nothing more is known of Drive, so no note waits for it.
+    pub fn part(&mut self) {
+        let ids: Vec<u64> = self.tabs.iter().map(Tab::id).collect();
+        for id in ids {
+            if let Some(note) = self.tabs.get_mut(id) {
+                note.stand(Elsewhere::Same);
+            }
+        }
     }
 
     /// Closes `what`, unless there are unsaved changes in it to ask about.

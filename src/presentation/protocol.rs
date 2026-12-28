@@ -100,6 +100,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/lib/blocks.js", JS, include_bytes!("page/lib/blocks.js")),
     ("/lib/closing.js", JS, include_bytes!("page/lib/closing.js")),
     ("/lib/format.js", JS, include_bytes!("page/lib/format.js")),
+    ("/lib/frozen.js", JS, include_bytes!("page/lib/frozen.js")),
     ("/lib/i18n.js", JS, include_bytes!("page/lib/i18n.js")),
     ("/lib/keys.js", JS, include_bytes!("page/lib/keys.js")),
     ("/lib/lists.js", JS, include_bytes!("page/lib/lists.js")),

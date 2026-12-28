@@ -13,6 +13,7 @@ import {
   selectedText,
 } from "../lib/find.js";
 import { linkAt, typed } from "../lib/format.js";
+import { frozen, isRefused, setFrozen } from "../lib/frozen.js";
 import { caretOf, lineOfCaret, pasted } from "../lib/helix.js";
 import {
   dropPlace,
@@ -406,6 +407,7 @@ export class Editor {
     this.extensions = [
       noteLanguage,
       noteFolder,
+      frozen,
       drawn,
       this.page.extensions,
       tableRules,
@@ -520,6 +522,20 @@ export class Editor {
     this.look(this.query);
   }
 
+  /** Has the note of tab `id` only read, or no longer so (FR-79). */
+  freeze(id, isIt) {
+    const note = this.notes.get(id);
+    if (note && note.state.field(frozen) !== isIt) {
+      const change = { effects: setFrozen.of(isIt) };
+      if (id === this.shown) {
+        this.page.dispatch(change);
+        this.page.sync(this.page.focused !== undefined);
+      } else {
+        note.state = note.state.update(change).state;
+      }
+    }
+  }
+
   // Images (FR-86, FR-87)
 
   /** The view at the point `x`, `y` of the window. */
@@ -579,8 +595,11 @@ export class Editor {
     if (change && id === this.shown) {
       this.page.dispatch({ ...change, scrollIntoView: address === null });
     } else if (change) {
-      note.state = state.update(change).state;
-      this.compare(id);
+      const transaction = state.update(change);
+      if (!isRefused(transaction)) {
+        note.state = transaction.state;
+        this.compare(id);
+      }
     }
   }
 
@@ -702,6 +721,7 @@ export class Editor {
         changes: replacement(note.state.sliceDoc(), text),
         // As it is: our own rules would change what the file has.
         filter: false,
+        effects: setFrozen.of(false),
       };
       if (id === this.shown) {
         this.page.dispatch(change);

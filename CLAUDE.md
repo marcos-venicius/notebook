@@ -330,6 +330,10 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   binary has the sync only when built with `NOTEBOOK_GOOGLE_CLIENT_ID` and
   `NOTEBOOK_GOOGLE_CLIENT_SECRET` in the environment. The tests of the keyring have a bus of their own
   that starts no service: with `dbus-daemon --session`, asking for a keyring starts the user's.
+  A note in a tab is left out of what a sync does, and `Synced::waiting` names those that changed in
+  Drive. Each `OpenNote` keeps that in `Elsewhere`: `Changed` freezes it on the page
+  (`page/lib/frozen.js`), and `Coming`, once the user asks for it, lets the sync treat it as one in no
+  tab. Until it comes, saving is refused and the watcher leaves it alone.
 - **How the website is built**: `docs/` is csview's site adapted. `docs/lib/page.test.js` holds it to the
   app: version, shortcuts, palettes, fonts, translations. The note that writes itself is in the
   HTML whole; `docs/lib/writing.js` says what shows at each key and `docs/dom/demo.js` draws it. After

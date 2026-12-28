@@ -137,6 +137,13 @@ pub enum Message {
         /// Its tab.
         id: u64,
     },
+    /// Take what is in Drive in place of a note (FR-79).
+    Take {
+        /// Its tab.
+        id: u64,
+        /// Its text, when it has unsaved changes.
+        text: Option<String>,
+    },
     /// Keep a note as it is, whatever is on disk (FR-34).
     Keep {
         /// Its tab.

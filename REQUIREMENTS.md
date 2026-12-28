@@ -661,8 +661,7 @@ and every shortcut of section 10 work the same in both.
 
 ## 14. Planned: sync with Google Drive
 
-**Of this section, FR-79, the cleaning of images in Drive (FR-80) and FR-82 are not built.** Until
-FR-79 is, a note in a tab that changed in Drive stays as it is here until its tab is closed. No
+**Of this section, the cleaning of images in Drive (FR-80) and FR-82 are not built.** No
 release has the sync: they are built with no credentials until the rest is done, and it has had a
 security review. It is what was agreed. Each requirement moves to the section it
 belongs to in the change that makes it true.
@@ -713,6 +712,16 @@ person's own Drive.
   - When there is something here that was not sent, unsaved changes included, reloading first keeps
     it as a copy beside the note, named after it, the computer and the day. Nothing written is lost
     without a word.
+  - The caret still goes through a note that cannot be edited, and its text can be selected, copied
+    and saved.
+  - The note here stays in its place until all of the other has come. When it does not come as Drive says
+    it is, nothing here changes, the cloud says that something is wrong, and it is tried again.
+  - While the note comes, the bar says so. With no connection it goes on so until it comes: the cloud
+    in the top bar says what is wrong.
+  - When its file here was also changed by another program, the bar of FR-34 comes first.
+  - Disconnecting the account frees the notes that wait, as they are here.
+  - A note in a tab that was moved or deleted on another computer stays as it is here until its tab is
+    closed.
 - **FR-80** **Sending.** Saving a note (FR-30) sends it five seconds later, so that saving again and again
   sends it once. What is not saved is not sent.
   - Before it is sent, Notebook checks that the note has not changed in Drive since the last time. If

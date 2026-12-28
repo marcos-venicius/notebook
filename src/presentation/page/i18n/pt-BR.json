@@ -34,6 +34,8 @@
   "bar.gone": "O arquivo da nota não existe mais no disco. Salvar grava ele de novo.",
   "bar.not_saved": "Não foi possível salvar a nota: {reason}",
   "bar.not_text": "O que está no disco não é texto, então a nota ficou como estava.",
+  "bar.elsewhere": "Esta nota mudou em outro computador. Para continuar editando, recarregue-a: o que há aqui e não foi enviado fica ao lado dela, como cópia.",
+  "bar.coming": "Recarregando a nota do Google Drive…",
   "bar.reload": "Recarregar",
   "bar.reload_discard": "Recarregar e perder as alterações",
   "bar.keep": "Manter minhas alterações",
