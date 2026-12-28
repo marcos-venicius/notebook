@@ -201,6 +201,11 @@ pre {
   text-decoration: none;
 }
 
+.nav-links .soon-link {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .nav-links a:hover {
   color: var(--accent);
 }
@@ -361,6 +366,25 @@ svg .filled {
 .hero-tag b {
   white-space: nowrap;
   color: var(--accent);
+}
+
+/* Takes to what is planned, for who would not get there by scrolling. */
+.soon-call {
+  align-items: center;
+  margin-left: 8px;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--edge));
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.soon-call:hover {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.soon-call svg {
+  width: 14px;
+  height: 14px;
 }
 
 h1 {
@@ -859,6 +883,7 @@ section h2 {
 
 #light,
 #features,
+#soon,
 #screens,
 #shortcuts,
 #how {
@@ -1015,6 +1040,84 @@ section h2 {
   color: var(--accent);
 }
 
+/* What is planned (FR-64): the same note on two computers, joined by a line
+   that goes through the person's Drive. */
+.soon-tag {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font: 600 13px var(--mono);
+  text-align: center;
+}
+
+#soon .lead {
+  max-width: 640px;
+  margin-inline: auto;
+}
+
+.synced {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr);
+  align-items: center;
+  max-width: 960px;
+  margin: 44px auto 0;
+}
+
+.computer p {
+  margin: 14px 0 0;
+  color: var(--dim);
+  font-size: 14.5px;
+  text-align: center;
+}
+
+:where(.synced) .w-note {
+  padding: 24px 26px 34px;
+  font-size: 15px;
+}
+
+/* The line just written, there on both. */
+.soon-new {
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 4px;
+  background: var(--selection);
+}
+
+.between {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  /* Level with the windows, and not with what is written under them. */
+  margin-bottom: 38px;
+  color: var(--soft);
+  font-weight: 500;
+  font-size: 13.5px;
+}
+
+.between svg {
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+  stroke-width: 1.4;
+}
+
+.between::before,
+.between::after {
+  position: absolute;
+  top: 21px;
+  width: calc(50% - 34px);
+  border-top: 2px dotted var(--accent);
+  content: "";
+}
+
+.between::before {
+  left: 8px;
+}
+
+.between::after {
+  right: 8px;
+}
+
 .shots {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
@@ -1154,11 +1257,42 @@ kbd {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .nav-links {
     display: none;
   }
 
+  .synced {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 420px;
+  }
+
+  /* One window under the other, and so is the line. */
+  .between {
+    margin: 0;
+    padding: 34px 0;
+  }
+
+  .between::before,
+  .between::after {
+    left: 50%;
+    width: 0;
+    height: 24px;
+    border-top: 0;
+    border-left: 2px dotted var(--accent);
+  }
+
+  .between::before {
+    top: 6px;
+  }
+
+  .between::after {
+    top: auto;
+    bottom: 4px;
+  }
+}
+
+@media (max-width: 760px) {
   .shots {
     grid-template-columns: 1fr;
   }
@@ -1175,6 +1309,14 @@ kbd {
   .w-note {
     padding: 26px 22px 30px 34px;
     font-size: 15px;
+  }
+
+  .hero-tag {
+    margin-bottom: 12px;
+  }
+
+  .soon-call {
+    margin-left: 0;
   }
 }
 

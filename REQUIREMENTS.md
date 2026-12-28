@@ -620,7 +620,8 @@ and every shortcut of section 10 work the same in both.
   with invented notes, its main shortcuts, how it works and how to install it, with the version and
   the size of the release binary at the top. It is plain files with no build step, whole without
   JavaScript, and fetches nothing from elsewhere. The modes of Helix are one of the features, said
-  to be optional.
+  to be optional. The sync with Google Drive (section 14) has a section of its own, marked "Coming soon"
+  until it is built, which says only what was agreed. The bar and the top of the page lead to it.
 - **FR-65** At the top, Notebook's window writes a note by itself, once, when it comes into view: the
   marks turn into a heading, bold, italic, a link and tasks as they are typed, and `/table` makes a
   table. A button skips to the end, and then writes it again. For who asks for less motion, the note
