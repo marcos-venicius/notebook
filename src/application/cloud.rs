@@ -3,7 +3,7 @@
 //! answers with [`News`].
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
@@ -68,7 +68,9 @@ pub enum Order {
     Look,
     /// Sign in, in the browser.
     Connect,
-    /// Stop waiting for the browser.
+    /// Take the account that signed in, as the user said.
+    Accept,
+    /// Stop waiting for the browser, or let go of who signed in.
     Cancel,
     /// Forget the access to the account.
     Disconnect,
@@ -80,6 +82,8 @@ pub enum Order {
         /// then waited for.
         soon: bool,
     },
+    /// These notes are in tabs now, by path: nothing is done to them (FR-79).
+    Open(BTreeSet<String>),
     /// Send now what is still to be sent, and say when that is done.
     Leave,
 }
@@ -91,6 +95,8 @@ pub enum News {
     Access(bool),
     /// The user is to sign in at this address.
     SignInAt(String),
+    /// This account signed in. It waits for the user to accept it.
+    SignedIn(String),
     /// The account is connected.
     Connected {
         /// Its email.
@@ -145,6 +151,8 @@ struct Work {
     refresh: Option<Secret>,
     /// The access, which holds for an hour.
     access: Option<Secret>,
+    /// Who signed in and is not accepted yet, by email, with what Google gave.
+    pending: Option<(String, Tokens)>,
 }
 
 /// Why no account was connected.
@@ -186,7 +194,10 @@ struct User {
 
 /// Whether `order` stops a sync that is on its way.
 const fn stops(order: &Order) -> bool {
-    matches!(order, Order::Sync { .. } | Order::Disconnect)
+    matches!(
+        order,
+        Order::Sync { .. } | Order::Disconnect | Order::Open(_)
+    )
 }
 
 /// The account, and the way to it.
@@ -251,8 +262,25 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
                 Ok(news) => news,
                 Err(why) => News::NotConnected(why),
             }),
-            // There was nothing to wait for any more.
-            Order::Cancel => {}
+            Order::Accept => tell(match work.pending.take() {
+                Some((email, tokens)) => {
+                    let kept = self.vault.save(&tokens.refresh_token).is_ok();
+                    work.refresh = Some(tokens.refresh_token);
+                    work.access = Some(tokens.access_token);
+                    News::Connected { email, kept }
+                }
+                None => News::NotConnected(Why::GaveUp),
+            }),
+            Order::Cancel => {
+                if work.pending.take().is_some() {
+                    tell(News::NotConnected(Why::GaveUp));
+                }
+            }
+            Order::Open(open) => {
+                if let Some((scope, _)) = &mut work.due {
+                    scope.open = open;
+                }
+            }
             Order::Disconnect => {
                 *work = Work {
                     orders: work.orders.take().into(),
@@ -289,8 +317,12 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             work.access = None;
             result = self.try_sync(&scope, orders, tell, work);
         }
-        if work.orders.borrow().iter().any(stops) {
+        let next = work.orders.borrow().iter().find(|it| stops(it)).cloned();
+        if let Some(next) = next {
             // What comes next says how the notes are.
+            if matches!(next, Order::Open(_)) {
+                work.due = Some((scope, Instant::now()));
+            }
             return;
         }
         match result {
@@ -412,13 +444,9 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             access: Some(&tokens.access_token),
             body: None,
         })?;
-        let kept = self.vault.save(&tokens.refresh_token).is_ok();
-        work.refresh = Some(tokens.refresh_token);
-        work.access = Some(tokens.access_token);
-        Ok(News::Connected {
-            email: about.user.email_address,
-            kept,
-        })
+        let email = about.user.email_address;
+        work.pending = Some((email.clone(), tokens));
+        Ok(News::SignedIn(email))
     }
 
     /// The code that the browser brings.
@@ -437,7 +465,13 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             }
             match orders.try_recv() {
                 Err(TryRecvError::Empty)
-                | Ok(Order::Look | Order::Connect | Order::Sync { .. }) => {}
+                | Ok(
+                    Order::Look
+                    | Order::Connect
+                    | Order::Accept
+                    | Order::Open(_)
+                    | Order::Sync { .. },
+                ) => {}
                 Err(TryRecvError::Disconnected)
                 | Ok(Order::Cancel | Order::Disconnect | Order::Leave) => {
                     return Err(Why::GaveUp);
@@ -460,7 +494,6 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::sync::mpsc::channel;
 
@@ -583,6 +616,14 @@ mod tests {
         }
     }
 
+    /// What Google answers when all goes well.
+    fn both() -> [Result<Answer, String>; 2] {
+        [GIVEN, WHO].map(|body| {
+            let body = body.as_bytes().to_vec();
+            Ok(Answer { status: 200, body })
+        })
+    }
+
     /// What happens after `orders`.
     fn after(cloud: &Test<Google>, orders: &[Order]) -> Vec<News> {
         let (order, ordered) = channel();
@@ -609,6 +650,24 @@ mod tests {
         news.into_inner()
     }
 
+    /// What happens after the user signs in and gives these `orders`.
+    fn signed_in(cloud: &Test<Google>, orders: &[Order]) -> Vec<News> {
+        let (order, ordered) = channel();
+        order.send(Order::Connect).unwrap();
+        let order = Cell::new(Some(order));
+        let news = RefCell::new(Vec::new());
+        cloud.run(&ordered, &|it| {
+            if matches!(it, News::SignedIn(_)) {
+                let order = order.take().unwrap();
+                for next in orders {
+                    order.send(next.clone()).unwrap();
+                }
+            }
+            news.borrow_mut().push(it);
+        });
+        news.into_inner()
+    }
+
     thread_local! {
         /// Keeps the way of the orders open while the browser is waited for.
         static KEPT: RefCell<Vec<std::sync::mpsc::Sender<Order>>> = const { RefCell::new(Vec::new()) };
@@ -627,7 +686,21 @@ mod tests {
         let cloud = cloud(AGREES, &[(200, GIVEN), (200, WHO)]);
         let news = after(&cloud, &[Order::Connect]);
         let email = "ana@example.com".to_owned();
-        assert_eq!(news, [sign_in(), News::Connected { email, kept: true }]);
+        // Nothing is kept until the user says that it is the right one.
+        assert_eq!(news, [sign_in(), News::SignedIn(email.clone())]);
+        assert_eq!(cloud.vault.load(), None);
+        cloud.web.asked.borrow_mut().clear();
+        cloud.web.answers.borrow_mut().extend(both());
+        let news = signed_in(&cloud, &[Order::Accept, Order::Accept]);
+        assert_eq!(
+            news,
+            [
+                sign_in(),
+                News::SignedIn(email.clone()),
+                News::Connected { email, kept: true },
+                News::NotConnected(Why::GaveUp)
+            ]
+        );
         assert_eq!(cloud.vault.load(), Some(Secret("always".to_owned())));
         let sent = "client_id=id&client_secret=hush&code=4%2F0&code_verifier=text\
                     &grant_type=authorization_code&redirect_uri=http%3A%2F%2F127.0.0.1%3A80";
@@ -646,7 +719,7 @@ mod tests {
         cloud.vault.broken.set(true);
         let email = "ana@example.com".to_owned();
         assert_eq!(
-            after(&cloud, &[Order::Connect])[1],
+            signed_in(&cloud, &[Order::Accept])[2],
             News::Connected { email, kept: false }
         );
     }
@@ -702,7 +775,19 @@ mod tests {
     fn other_orders_do_not_stop_the_sign_in() {
         let cloud = cloud(AGREES, &[(200, GIVEN), (200, WHO)]);
         let news = after(&cloud, &[Order::Connect, Order::Look, Order::Connect]);
-        assert!(matches!(news[1], News::Connected { .. }), "{news:?}");
+        assert!(matches!(news[1], News::SignedIn(_)), "{news:?}");
+    }
+
+    #[test]
+    fn giving_up_late_connects_nothing() {
+        for order in [Order::Cancel, Order::Disconnect] {
+            let cloud = cloud(AGREES, &[(200, GIVEN), (200, WHO)]);
+            let news = signed_in(&cloud, &[order.clone(), Order::Accept]);
+            let gave_up = News::NotConnected(Why::GaveUp);
+            let times = if order == Order::Cancel { 2 } else { 1 };
+            assert_eq!(news[2..], vec![gave_up; times], "{order:?}");
+            assert_eq!(cloud.vault.load(), None);
+        }
     }
 
     #[test]
@@ -983,12 +1068,43 @@ mod tests {
     }
 
     #[test]
+    fn a_note_opened_meanwhile_is_left_as_it_is() {
+        let cloud = whole();
+        let (sender, orders) = channel();
+        let mut work = Work::default();
+        cloud.obey(order(false), &orders, &|_| {}, &mut work);
+        let open = BTreeSet::from(["a.md".to_owned()]);
+        sender.send(Order::Open(open.clone())).unwrap();
+        // It stops, says nothing yet, and is due again with that note.
+        cloud.sync(&orders, &|it| panic!("{it:?}"), &mut work);
+        assert_eq!(cloud.web.drive.tree(), [""; 0]);
+        assert!(work.due.as_ref().unwrap().1 <= Instant::now());
+        let next = work.orders.get_mut().pop_front().unwrap();
+        cloud.obey(next, &orders, &|_| {}, &mut work);
+        assert_eq!(work.due.as_ref().unwrap().0.open, open);
+        let news = RefCell::new(Vec::new());
+        cloud.sync(&orders, &|it| news.borrow_mut().push(it), &mut work);
+        assert_eq!(news.into_inner(), [SAME]);
+        // With nothing due, there is nothing to change.
+        cloud.obey(Order::Open(open), &orders, &|_| {}, &mut work);
+        assert!(work.due.is_none());
+        // One to disconnect as well stops it for good.
+        cloud.notes.store.put("/n/b.md", b"2");
+        cloud.obey(order(false), &orders, &|_| {}, &mut work);
+        sender.send(Order::Disconnect).unwrap();
+        sender.send(Order::Open(BTreeSet::new())).unwrap();
+        cloud.sync(&orders, &|it| panic!("{it:?}"), &mut work);
+        assert!(work.due.is_none());
+    }
+
+    #[test]
     fn with_no_keyring_the_notes_are_synced_until_it_closes() {
         let cloud = cloud(AGREES, &[(200, GIVEN), (200, WHO), (503, "")]);
         cloud.vault.broken.set(true);
         let mut work = Work::default();
         let (_order, orders) = channel();
         cloud.obey(Order::Connect, &orders, &|_| {}, &mut work);
+        cloud.obey(Order::Accept, &orders, &|_| {}, &mut work);
         assert_eq!(work.access.take(), Some(Secret("now".to_owned())));
         assert_eq!(cloud.renew(&mut work), Err(Trouble::Busy));
         let asked = cloud.web.asked.borrow();

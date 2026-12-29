@@ -3,6 +3,10 @@
 const ACTIONS = {
   off: [["sync.connect", "connect"]],
   waiting: [["close.cancel", "cancel_connect"]],
+  asking: [
+    ["sync.accept", "accept"],
+    ["close.cancel", "cancel_connect"],
+  ],
   on: [["sync.disconnect", "disconnect"]],
   again: [
     ["sync.connect", "connect"],
@@ -11,7 +15,7 @@ const ACTIONS = {
 };
 
 /**
- * @param {{state: "off" | "waiting" | "on" | "again", email: string?, kept: boolean,
+ * @param {{state: "off" | "waiting" | "asking" | "on" | "again", email: string?, kept: boolean,
  *   problem: string?, reason: string?}} sync as Rust tells it
  * @returns what is said, each as a key of the translation files and its values, and the
  *   buttons, each with the message it sends

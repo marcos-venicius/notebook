@@ -202,6 +202,8 @@
   "sync.off": "Your notes, the same on all your computers. They go to a folder in your own Google Drive.",
   "sync.connect": "Sign in with Google",
   "sync.waiting": "Go on in the browser, which has the sign-in page.",
+  "sync.asking": "You signed in as {email}. Send your notes to the Google Drive of this account?",
+  "sync.accept": "Send",
   "sync.on": "Connected to {email}. Add new notes here: Notebook does not see files that you put in the folder yourself, on the Drive website.",
   "sync.not_kept": "This system has no keyring, or it is locked, so Notebook asks for the sign-in each time it opens. Installing a keyring, such as gnome-keyring, avoids it.",
   "sync.again": "Sign in again to {email} to go on syncing.",

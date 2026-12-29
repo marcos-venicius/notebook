@@ -91,6 +91,7 @@ M17,tooling,"Security review of the whole sync, by an agent of its own, before a
 M17,bug,"Notes with the same name in Drive, or sent, deleted or unreadable at the wrong moment, are not lost","FR-79, FR-80, FR-81",done,
 M17,bug,"A folder renamed in Drive and then right after in Notebook does not come back, empty, with the old name",FR-81,done,
 M17,bug,"A folder renamed in Notebook is renamed in Drive at once, not made again there",FR-81,done,
+M17,feature,Notebook asks whether the account that signed in is the right one before sending anything,"FR-77, NFR-06",done,
 M17,docs,"Help and README explain the sync, what it sends, and that files put in Drive by other ways do not come","FR-77, NFR-06",to do,
 M17,website,The site shows the sync and has a privacy policy,"FR-64, FR-77",to do,
 M18,feature,Sync which notes are private,"FR-70, FR-82",to do,

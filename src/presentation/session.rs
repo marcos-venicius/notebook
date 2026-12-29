@@ -61,6 +61,10 @@ enum Sync {
     Out,
     /// The user is signing in.
     Waiting,
+    /// The user is to say whether who signed in is the right account.
+    Asking,
+    /// The user gave up, which the sign-in is still to say.
+    Leaving,
     /// It has the account. The sign-in may not hold the next time.
     In { kept: bool },
 }
@@ -111,7 +115,11 @@ pub struct Session<S, C, M, A> {
     /// on screen is not worth keeping.
     restored: bool,
     sync: Sync,
+    /// The email of who signed in and is not accepted yet.
+    guest: Option<String>,
     outgoing: Outgoing,
+    /// The notes in tabs that the sync was told of.
+    open: BTreeSet<String>,
     /// What waits for Drive to be looked at: whether it is to clean images, or
     /// only to find them (FR-80).
     cleaning: Option<bool>,
@@ -163,6 +171,8 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             views: HashMap::new(),
             restored: false,
             sync: Sync::Absent,
+            guest: None,
+            open: BTreeSet::new(),
             outgoing: Outgoing::default(),
             cleaning: None,
         }
@@ -283,6 +293,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         if changes {
             effects.extend(self.order_sync(true));
         }
+        effects.extend(self.mind_open());
         self.leave_after(effects)
     }
 
@@ -293,20 +304,37 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             return None;
         }
         self.outgoing.unsent |= changed;
+        self.open = self.staying();
+        Some(Effect::Cloud(Order::Sync {
+            scope: Scope {
+                account: self.state.account.clone().unwrap_or_default(),
+                folder: self.desk.folder().to_owned(),
+                open: self.open.clone(),
+            },
+            soon: changed,
+        }))
+    }
+
+    /// The notes in tabs that a sync leaves as they are, by path.
+    fn staying(&self) -> BTreeSet<String> {
         let folder = self.desk.folder();
         let tabs = self.desk.tabs().iter().map(|tab| &tab.content);
         // One that the user asked for is not to be left as it is (FR-79).
         let staying = tabs.filter(|note| note.elsewhere() != Elsewhere::Coming);
         let paths = staying.filter_map(OpenNote::path);
         let inside = paths.filter_map(|path| path.strip_prefix(folder).ok()?.to_str());
-        Some(Effect::Cloud(Order::Sync {
-            scope: Scope {
-                account: self.state.account.clone().unwrap_or_default(),
-                folder: folder.to_owned(),
-                open: inside.map(str::to_owned).collect(),
-            },
-            soon: changed,
-        }))
+        inside.map(str::to_owned).collect()
+    }
+
+    /// Tells the sync of a note that opened since it was last told: one on its
+    /// way, or to be tried again, leaves it as it is too.
+    fn mind_open(&mut self) -> Option<Effect> {
+        let open = self.staying();
+        if !matches!(self.sync, Sync::In { .. }) || open.is_subset(&self.open) {
+            return None;
+        }
+        self.open.clone_from(&open);
+        Some(Effect::Cloud(Order::Open(open)))
     }
 
     /// The `effects`, where closing waits for what is still to be sent.
@@ -549,7 +577,14 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 self.sync = Sync::Waiting;
                 vec![self.told_sync(None, None), Effect::Cloud(Order::Connect)]
             }
-            Message::CancelConnect => vec![Effect::Cloud(Order::Cancel)],
+            Message::Accept if self.sync == Sync::Asking => {
+                self.sync = Sync::Waiting;
+                vec![Effect::Cloud(Order::Accept)]
+            }
+            Message::CancelConnect if matches!(self.sync, Sync::Waiting | Sync::Asking) => {
+                self.sync = Sync::Leaving;
+                vec![Effect::Cloud(Order::Cancel)]
+            }
             Message::Disconnect if self.state.account.take().is_some() => {
                 let mut effects = self.part();
                 self.keep(true);
@@ -568,9 +603,25 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             News::SignInAt(address) => return vec![Effect::Browse(address)],
             // One disconnected meanwhile stays so.
             News::Access(here) => {
-                if !here && self.sync != Sync::Waiting {
+                if !here && matches!(self.sync, Sync::Out | Sync::In { .. }) {
                     return self.part();
                 }
+            }
+            News::SignedIn(email) => {
+                if self.sync != Sync::Waiting {
+                    return Vec::new();
+                }
+                // The one that it was connected to needs no question.
+                if self.state.account.as_ref() == Some(&email) {
+                    return vec![Effect::Cloud(Order::Accept)];
+                }
+                self.sync = Sync::Asking;
+                self.guest = Some(email);
+            }
+            // Accepted, and given up right after.
+            News::Connected { .. } if self.sync == Sync::Leaving => {
+                self.sync = Sync::Out;
+                return vec![self.told_sync(None, None), Effect::Cloud(Order::Disconnect)];
             }
             News::Connected { email, kept } => {
                 self.sync = Sync::In { kept };
@@ -741,10 +792,14 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
     }
 
     fn told_sync(&self, problem: Option<&'static str>, reason: Option<String>) -> Effect {
-        let email = self.state.account.clone();
+        let email = match self.sync {
+            Sync::Asking => self.guest.clone(),
+            _ => self.state.account.clone(),
+        };
         Effect::Tell(Reply::Sync {
             state: match self.sync {
-                Sync::Waiting => "waiting",
+                Sync::Waiting | Sync::Leaving => "waiting",
+                Sync::Asking => "asking",
                 Sync::In { .. } => "on",
                 Sync::Out if email.is_some() => "again",
                 Sync::Out | Sync::Absent => "off",
@@ -3043,6 +3098,23 @@ mod tests {
             session.hear(News::SignInAt("https://a".to_owned())),
             [Effect::Browse("https://a".to_owned())]
         );
+        // Nothing goes to an account that the user did not say is the right one.
+        assert_eq!(session.receive(Message::Accept), []);
+        assert_eq!(
+            session.hear(News::SignedIn(ANA.to_owned())),
+            [Effect::Tell(sync("asking", Some(ANA)))]
+        );
+        assert_eq!(session.memory.load().account, None);
+        // The keyring of last time has nothing to say of it.
+        assert_eq!(
+            session.hear(News::Access(false)),
+            [Effect::Tell(sync("asking", Some(ANA)))]
+        );
+        assert_eq!(
+            session.receive(Message::Accept),
+            [Effect::Cloud(Order::Accept)]
+        );
+        assert_eq!(session.receive(Message::Accept), []);
         assert_eq!(
             session.hear(connected(ANA, true)),
             [Effect::Tell(sync("on", Some(ANA))), sync_now(&[])]
@@ -3106,6 +3178,48 @@ mod tests {
             // It can be tried again.
             assert_eq!(session.receive(Message::Connect).len(), 2);
         }
+    }
+
+    #[test]
+    fn giving_up_late_connects_nothing() {
+        let store = Memory::default();
+        let cancel = [Effect::Cloud(Order::Cancel)];
+        let signed = |email: &str| News::SignedIn(email.to_owned());
+        // Asked whether it is the right account, with another before.
+        let mut session = syncing(&store, Some(ANA));
+        session.receive(Message::Connect);
+        assert_eq!(
+            session.hear(signed("bia@example.com")),
+            [Effect::Tell(sync("asking", Some("bia@example.com")))]
+        );
+        assert_eq!(session.receive(Message::CancelConnect), cancel);
+        assert_eq!(session.receive(Message::CancelConnect), []);
+        assert_eq!(session.receive(Message::Connect), []);
+        assert_eq!(
+            session.hear(News::NotConnected(Why::GaveUp)),
+            [Effect::Tell(sync("again", Some(ANA)))]
+        );
+        // As the sign-in ends.
+        session.receive(Message::Connect);
+        assert_eq!(session.receive(Message::CancelConnect), cancel);
+        assert_eq!(session.hear(signed(ANA)), []);
+        assert_eq!(
+            session.hear(News::NotConnected(Why::GaveUp)),
+            [Effect::Tell(sync("again", Some(ANA)))]
+        );
+        // As it is connected. The one it was connected to is not asked about.
+        session.receive(Message::Connect);
+        assert_eq!(session.hear(signed(ANA)), [Effect::Cloud(Order::Accept)]);
+        assert_eq!(session.receive(Message::CancelConnect), cancel);
+        assert_eq!(
+            session.hear(connected(ANA, true)),
+            [
+                Effect::Tell(sync("again", Some(ANA))),
+                Effect::Cloud(Order::Disconnect)
+            ]
+        );
+        // With no sign-in, there is nothing to give up.
+        assert_eq!(session.receive(Message::CancelConnect), []);
     }
 
     #[test]
@@ -3176,11 +3290,11 @@ mod tests {
                 Effect::Cloud(Order::Sync { soon: true, .. })
             ));
         }
-        for message in [
-            Message::OpenNote { path: path() },
-            Message::Preview { path: path() },
-            Message::NewTab,
-        ] {
+        // A note that opens is only told of, once.
+        let effects = session.receive(Message::OpenNote { path: path() });
+        let told = Order::Open(BTreeSet::from(["A/a.md".to_owned()]));
+        assert_eq!(effects.last(), Some(&Effect::Cloud(told)));
+        for message in [Message::Preview { path: path() }, Message::NewTab] {
             let effects = session.receive(message);
             assert!(!effects.iter().any(|it| matches!(it, Effect::Cloud(_))));
         }

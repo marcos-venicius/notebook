@@ -209,7 +209,9 @@ pub enum Message {
     },
     /// Connect a Google account (FR-77).
     Connect,
-    /// Stop waiting for the sign-in.
+    /// The account that signed in is the right one.
+    Accept,
+    /// Stop waiting for the sign-in, or let go of who signed in.
     CancelConnect,
     /// Disconnect the account.
     Disconnect,
@@ -308,8 +310,9 @@ pub enum Reply {
     },
     /// How the sync is (FR-77). Never told by a Notebook that has none.
     Sync {
-        /// `"off"`, `"waiting"` for the user to sign in, `"on"`, or `"again"`
-        /// when the user has to sign in again.
+        /// `"off"`, `"waiting"` for the user to sign in, `"asking"` whether the
+        /// account is the right one, `"on"`, or `"again"` when the user has to
+        /// sign in again.
         state: &'static str,
         /// The email of the account.
         email: Option<String>,

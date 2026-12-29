@@ -202,6 +202,8 @@
   "sync.off": "Suas notas, iguais em todos os seus computadores. Elas vão para uma pasta no seu próprio Google Drive.",
   "sync.connect": "Fazer login com o Google",
   "sync.waiting": "Continue no navegador, onde está a página de login.",
+  "sync.asking": "Você entrou como {email}. Enviar suas notas para o Google Drive dessa conta?",
+  "sync.accept": "Enviar",
   "sync.on": "Conectado a {email}. Adicione notas novas por aqui: o Notebook não vê os arquivos que você mesmo põe na pasta, pelo site do Drive.",
   "sync.not_kept": "Este sistema não tem um chaveiro, ou ele está bloqueado. Por isso, o Notebook pede o login toda vez que abre. Instalar um chaveiro, como o gnome-keyring, evita isso.",
   "sync.again": "Entre de novo em {email} para continuar sincronizando.",

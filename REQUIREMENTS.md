@@ -679,6 +679,9 @@ person's own Drive.
     A note that Notebook sent and that is changed there does come.
   - The browser comes back to a port of this computer, open only during the sign-in, which only the
     answer to that sign-in gets through. The user has ten minutes, and can give up in the settings.
+  - Once signed in, Notebook says which account it is, by its email, and asks whether to send the notes
+    to it: nothing is sent, and the access is not kept, before the user says so. The account that was
+    connected before, signed in again, is not asked about. Giving up at any moment connects nothing.
   - The button to sign in is the one of Google's branding guidelines, which the verification of the app
     asks for: "Sign in with Google", with the logo and the colors that Google gives. The font is the
     interface's.
