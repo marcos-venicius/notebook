@@ -464,13 +464,18 @@ fn build_webview(
     let builder = WebViewBuilder::new()
         .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
             let uri = request.uri();
-            let response = if uri.path() == "/image" {
+            let is_image = uri.path() == "/image";
+            let response = if is_image {
                 let places = places.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 protocol::image(uri.query().unwrap_or_default(), &places, read_image)
             } else {
                 protocol::serve(uri.path(), &shell)
             };
-            HttpResponse::builder()
+            let mut answer = HttpResponse::builder();
+            if is_image {
+                answer = answer.header("Content-Security-Policy", protocol::IMAGE_POLICY);
+            }
+            answer
                 .status(response.status)
                 .header("Content-Type", response.mime)
                 .header("Cache-Control", "no-store")
@@ -496,7 +501,7 @@ fn build_webview(
         // `p` in NORMAL pastes, which the page may not do by itself.
         .with_clipboard(true)
         // The page never leaves itself.
-        .with_navigation_handler(move |url| url.starts_with(&origin))
+        .with_navigation_handler(move |url| url == origin)
         .with_url(protocol::url("/"));
     // Through GTK's own container: wry's generic builder only accepts an X11
     // handle, so it fails on a native Wayland session.

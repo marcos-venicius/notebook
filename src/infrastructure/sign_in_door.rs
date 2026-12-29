@@ -11,7 +11,7 @@ use gio::glib::{self, Checksum, ChecksumType};
 
 use crate::application::ports::Door;
 
-/// How long the browser may take to say what it wants.
+/// How long the browser may take to say all that it wants.
 const PATIENCE: Duration = Duration::from_secs(2);
 
 /// How long to rest between looks at the port.
@@ -65,10 +65,27 @@ impl Door for Port {
     }
 }
 
+/// What the browser says, until a moment: one that says little by little does
+/// not keep the port for itself.
+struct Heard<'a> {
+    stream: &'a TcpStream,
+    until: Instant,
+}
+
+impl Read for Heard<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        // With no time left, this is an error.
+        self.stream.set_read_timeout(Some(left))?;
+        self.stream.read(into)
+    }
+}
+
 fn serve(stream: &TcpStream, answer: &mut dyn FnMut(&str) -> Option<String>) -> io::Result<()> {
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(PATIENCE))?;
-    let mut lines = BufReader::new(stream.try_clone()?.take(MOST)).lines();
+    stream.set_write_timeout(Some(PATIENCE))?;
+    let until = Instant::now() + PATIENCE;
+    let mut lines = BufReader::new(Heard { stream, until }.take(MOST)).lines();
     let first = lines.next().transpose()?.unwrap_or_default();
     // The rest is read too: closing before would cut the answer short.
     for line in lines {
@@ -181,6 +198,24 @@ mod tests {
             assert!(got.starts_with("HTTP/1.1 404"), "{got}");
             assert_eq!(targets, [] as [String; 0]);
         }
+    }
+
+    #[test]
+    fn one_that_says_little_by_little_is_let_go() {
+        let port = Port::open().unwrap();
+        let address = port.address;
+        let slow = thread::spawn(move || {
+            let mut stream = TcpStream::connect(address).unwrap();
+            let start = Instant::now();
+            // Until it is let go, or for much longer than it should be.
+            while stream.write_all(b"a").is_ok() && start.elapsed() < PATIENCE * 3 {
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let start = Instant::now();
+        port.hear(PATIENCE * 3, &mut |_| panic!("it asked for nothing"));
+        assert!(start.elapsed() < PATIENCE * 2);
+        slow.join().unwrap();
     }
 
     #[test]

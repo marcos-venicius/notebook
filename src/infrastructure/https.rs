@@ -4,7 +4,7 @@ use gio::Cancellable;
 use gio::glib::Bytes;
 use gio::glib::translate::IntoGlib;
 use soup::prelude::SessionExt;
-use soup::{Message, Session};
+use soup::{Message, MessageFlags, Session};
 
 use crate::application::ports::{Answer, Method, Request, Web};
 
@@ -32,6 +32,8 @@ impl Web for Https {
         };
         let message =
             Message::new(method, request.address).map_err(|_| request.address.to_owned())?;
+        // Google never sends elsewhere, and the access is for no one else.
+        message.set_flags(MessageFlags::NO_REDIRECT);
         if let (Some(access), Some(headers)) = (request.access, message.request_headers()) {
             headers.append("Authorization", &format!("Bearer {}", access.0));
         }
@@ -133,6 +135,21 @@ mod tests {
             };
             assert_ne!(https.send(&request).unwrap_err(), "");
         }
+    }
+
+    #[test]
+    fn it_goes_nowhere_else() {
+        let answer =
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n";
+        let (address, _) = place(answer);
+        let request = Request {
+            method: Method::Get,
+            address: &address,
+            access: Some(&Secret("abc".to_owned())),
+            body: None,
+        };
+        let status = Https::default().send(&request).map(|it| it.status);
+        assert_eq!(status, Ok(302));
     }
 
     #[test]

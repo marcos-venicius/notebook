@@ -62,11 +62,21 @@ impl Keyring {
         method: &str,
         with: &Variant,
     ) -> Result<T, String> {
+        self.ask((NAME, path, &format!("{INTERFACE}.{part}")), method, with)
+    }
+
+    /// Calls `method` of what is on the bus at a name, a path and an interface.
+    fn ask<T: FromVariant>(
+        &self,
+        (name, path, interface): (&str, &str, &str),
+        method: &str,
+        with: &Variant,
+    ) -> Result<T, String> {
         let bus = self.0.as_ref().ok_or("D-Bus")?;
         let answer = bus.call_sync(
-            Some(NAME),
+            Some(name),
             path,
-            &format!("{INTERFACE}.{part}"),
+            interface,
             method,
             Some(with),
             None,
@@ -76,6 +86,14 @@ impl Keyring {
         );
         let answer = answer.map_err(|error| error.message().to_owned())?;
         T::from_variant(&answer).ok_or_else(|| method.to_owned())
+    }
+
+    /// Whether there is a keyring on the bus.
+    fn is_here(&self) -> bool {
+        let bus = "org.freedesktop.DBus";
+        let place = (bus, "/org/freedesktop/DBus", bus);
+        let owned = self.ask(place, "NameHasOwner", &(NAME,).to_variant());
+        owned == Ok((true,))
     }
 
     /// Lets the user answer what the keyring asks at `prompt`, if anything,
@@ -124,16 +142,15 @@ impl Keyring {
             .ok_or("locked".to_owned())
     }
 
-    /// Where the access is, and whether it is locked; none when it is not kept.
-    fn find(&self) -> Result<Option<(ObjectPath, bool)>, String> {
+    /// Where the access is, and whether it is locked, for each time that it is
+    /// kept.
+    fn find(&self) -> Result<Vec<(ObjectPath, bool)>, String> {
         let with = (HashMap::from(ATTRIBUTES),).to_variant();
         let (open, locked): (Vec<ObjectPath>, Vec<ObjectPath>) =
             self.call(SERVICE, "Service", "SearchItems", &with)?;
-        let mut items = open
-            .into_iter()
-            .map(|item| (item, false))
-            .chain(locked.into_iter().map(|item| (item, true)));
-        Ok(items.next())
+        let open = open.into_iter().map(|item| (item, false));
+        let locked = locked.into_iter().map(|item| (item, true));
+        Ok(open.chain(locked).collect())
     }
 
     /// Opens a session, which secrets are told in. They go as they are: no one
@@ -146,7 +163,7 @@ impl Keyring {
     }
 
     fn read(&self) -> Result<Option<Secret>, String> {
-        let Some((item, locked)) = self.find()? else {
+        let Some((item, locked)) = self.find()?.into_iter().next() else {
             return Ok(None);
         };
         if locked {
@@ -192,17 +209,21 @@ impl Vault for Keyring {
     }
 
     fn clear(&self) -> Result<(), String> {
-        // With no keyring, there is nothing in it.
-        let Ok(Some((item, locked))) = self.find() else {
-            return Ok(());
+        let items = match self.find() {
+            // With no keyring, there is nothing in it.
+            Err(_) if !self.is_here() => return Ok(()),
+            items => items?,
         };
-        if locked {
-            self.unlock(&item)?;
+        for (item, locked) in items {
+            if locked {
+                self.unlock(&item)?;
+            }
+            let (prompt,): (ObjectPath,) =
+                self.call(item.as_str(), "Item", "Delete", &().to_variant())?;
+            if !self.agreed(&prompt) {
+                return Err("locked".to_owned());
+            }
         }
-        let (prompt,): (ObjectPath,) =
-            self.call(item.as_str(), "Item", "Delete", &().to_variant())?;
-        self.agreed(&prompt)
-            .then_some(())
-            .ok_or("locked".to_owned())
+        Ok(())
     }
 }

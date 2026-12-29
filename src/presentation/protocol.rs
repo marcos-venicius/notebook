@@ -192,6 +192,10 @@ pub struct Response {
     pub body: Cow<'static, [u8]>,
 }
 
+/// What an image may do, which is nothing: an SVG is a document too.
+pub const IMAGE_POLICY: &str =
+    "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
+
 /// The paths of every asset, for tests that compare them with the files.
 pub fn asset_paths() -> impl Iterator<Item = &'static str> {
     ASSETS.iter().map(|(path, _, _)| *path)

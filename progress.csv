@@ -87,7 +87,7 @@ M17,feature,"A note changed on another computer cannot be edited until reloaded,
 M17,feature,"Folders, renames, moves and deleted notes are the same on every computer",FR-81,done,"23d459a, 9945344"
 M17,feature,Send and receive the images of notes,"FR-80, FR-84",done,23d459a
 M17,feature,Cleaning unused images looks at Drive first,"FR-80, FR-88",done,95ceaef
-M17,tooling,"Security review of the whole sync, by an agent of its own, before any release has it","FR-77, NFR-10",doing,
+M17,tooling,"Security review of the whole sync, by an agent of its own, before any release has it","FR-77, NFR-10",done,
 M17,bug,"Notes with the same name in Drive, or sent, deleted or unreadable at the wrong moment, are not lost","FR-79, FR-80, FR-81",done,
 M17,bug,"A folder renamed in Drive and then right after in Notebook does not come back, empty, with the old name",FR-81,done,
 M17,bug,"A folder renamed in Notebook is renamed in Drive at once, not made again there",FR-81,done,

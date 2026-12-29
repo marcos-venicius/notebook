@@ -59,6 +59,10 @@ struct Safe {
     /// Where things are kept; none when there is no such place.
     place: Option<&'static str>,
     asked: usize,
+    /// How many more times the same is kept.
+    others: usize,
+    /// What goes wrong each time that it is asked for something.
+    fault: Option<&'static str>,
 }
 
 struct Bus {
@@ -96,7 +100,7 @@ fn answer(safe: &mut Safe, method: &str, with: &Variant) -> Variant {
         "SearchItems" => {
             let wanted: HashMap<String, String> = with.child_value(0).get().unwrap();
             let found = safe.kept.iter().any(|(_, _, about)| *about == wanted);
-            let items = if found { vec![item] } else { Vec::new() };
+            let items = vec![item; if found { 1 + safe.others } else { 0 }];
             if safe.locked {
                 (Vec::<ObjectPath>::new(), items).to_variant()
             } else {
@@ -131,7 +135,10 @@ fn answer(safe: &mut Safe, method: &str, with: &Variant) -> Variant {
         }
         "Delete" => {
             if !safe.wary || safe.agrees {
-                safe.kept = None;
+                if safe.others == 0 {
+                    safe.kept = None;
+                }
+                safe.others = safe.others.saturating_sub(1);
             }
             (prompt(safe.wary),).to_variant()
         }
@@ -164,6 +171,10 @@ fn serve(bus: &DBusConnection, safe: &Arc<Mutex<Safe>>) {
                             with: Variant,
                             call: DBusMethodInvocation| {
             let mut safe = safe.lock().unwrap();
+            if let Some(fault) = safe.fault {
+                call.return_dbus_error("org.example.Broken", fault);
+                return;
+            }
             let answer = answer(&mut safe, method, &with);
             call.return_value(Some(&answer));
             if method == "Prompt" {
@@ -274,6 +285,26 @@ fn what_is_kept_is_given_back_until_it_is_forgotten() {
     assert_eq!(keyring.clear(), Ok(()));
     assert_eq!(keyring.load(), None);
     assert_eq!(bus.safe().asked, 0);
+}
+
+#[test]
+fn what_is_kept_more_than_once_is_all_forgotten() {
+    let bus = Bus::new();
+    let keyring = bus.keyring();
+    keyring.save(&secret("one")).unwrap();
+    bus.safe().others = 2;
+    assert_eq!(keyring.clear(), Ok(()));
+    assert!(bus.safe().kept.is_none());
+}
+
+#[test]
+fn a_keyring_that_does_not_answer_is_said() {
+    let bus = Bus::new();
+    let keyring = bus.keyring();
+    keyring.save(&secret("one")).unwrap();
+    bus.safe().fault = Some("broken");
+    assert!(keyring.clear().unwrap_err().contains("broken"));
+    assert_eq!(keyring.load(), None);
 }
 
 #[test]

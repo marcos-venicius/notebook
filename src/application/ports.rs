@@ -171,7 +171,7 @@ pub enum Method {
 }
 
 /// Something to ask of the internet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Request<'a> {
     /// What is wanted.
     pub method: Method,
@@ -181,6 +181,13 @@ pub struct Request<'a> {
     pub access: Option<&'a Secret>,
     /// What is sent, after what kind of thing it is.
     pub body: Option<(&'a str, &'a [u8])>,
+}
+
+impl std::fmt::Debug for Request<'_> {
+    // What is sent may have a secret.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Request({:?} {})", self.method, self.address)
+    }
 }
 
 /// What the internet answered.

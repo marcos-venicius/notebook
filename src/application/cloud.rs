@@ -823,6 +823,13 @@ mod tests {
         assert_eq!(shown, r#"Client { id: "id", secret: Secret }"#);
         let body = b"hush".to_vec();
         assert_eq!(format!("{:?}", Answer { status: 200, body }), "Answer(200)");
+        let request = Request {
+            method: Method::Post,
+            address: TOKENS,
+            access: None,
+            body: Some((FORM, b"hush")),
+        };
+        assert_eq!(format!("{request:?}"), format!("Request(Post {TOKENS})"));
     }
 
     /// Google with a Drive, which gives an access for each `always`.
