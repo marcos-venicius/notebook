@@ -22,6 +22,8 @@ pub struct Stored {
     pub kind: String,
     pub bytes: Vec<u8>,
     pub mark: Value,
+    /// Whether it is marked as private.
+    pub private: bool,
     pub trashed: bool,
     /// Whether it went to the trash with the folder it was in.
     pub swept: bool,
@@ -109,6 +111,13 @@ impl FakeDrive {
         );
     }
 
+    /// The names of the notes marked as private.
+    pub fn private(&self) -> Vec<String> {
+        let files = self.files.borrow();
+        let private = files.iter().filter(|it| it.private && !it.trashed);
+        private.map(|it| it.name.clone()).collect()
+    }
+
     /// The names of what is in the trash.
     pub fn trashed(&self) -> Vec<String> {
         let files = self.files.borrow();
@@ -129,6 +138,7 @@ impl FakeDrive {
             kind: about["mimeType"].as_str().unwrap_or(kind).to_owned(),
             bytes: bytes.to_vec(),
             mark: about["appProperties"]["notebook"].clone(),
+            private: about["appProperties"]["private"] == "yes",
             trashed,
             swept: false,
             revisions: Vec::new(),
@@ -155,6 +165,8 @@ impl FakeDrive {
             }
             if !it.mark.is_null() {
                 entry["appProperties"] = json!({"notebook": it.mark});
+            } else if it.private {
+                entry["appProperties"] = json!({"private": "yes"});
             }
             entry
         };
@@ -184,6 +196,10 @@ impl FakeDrive {
         let to: Value = serde_json::from_slice(body).unwrap();
         if let Some(name) = to["name"].as_str() {
             name.clone_into(&mut file.name);
+        }
+        // Null takes it away, and what is not said stays.
+        if let Some(private) = to["appProperties"].get("private") {
+            file.private = private == "yes";
         }
         if let Some((_, parents)) = query.split_once("&addParents=") {
             let (new, old) = parents.split_once("&removeParents=").unwrap();
@@ -241,6 +257,9 @@ impl FakeDrive {
         let mut about = json!({"trashed": file.trashed, "mimeType": file.kind});
         if file.kind != FOLDER {
             about["md5Checksum"] = json!(sum(&file.bytes));
+        }
+        if file.private {
+            about["appProperties"] = json!({"private": "yes"});
         }
         ok(&about)
     }

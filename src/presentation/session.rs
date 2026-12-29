@@ -120,6 +120,8 @@ pub struct Session<S, C, M, A> {
     outgoing: Outgoing,
     /// The notes in tabs that the sync was told of.
     open: BTreeSet<String>,
+    /// How many times a sync told where notes went, or which are private.
+    shifts: usize,
     /// What waits for Drive to be looked at: whether it is to clean images, or
     /// only to find them (FR-80).
     cleaning: Option<bool>,
@@ -173,6 +175,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             sync: Sync::Absent,
             guest: None,
             open: BTreeSet::new(),
+            shifts: 0,
             outgoing: Outgoing::default(),
             cleaning: None,
         }
@@ -241,6 +244,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 | Message::Rename { .. }
                 | Message::Move { .. }
                 | Message::Delete { .. }
+                | Message::Lock { .. }
                 | Message::Save { .. }
                 | Message::CloseAnswer {
                     choice: Choice::Save,
@@ -310,6 +314,8 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                 account: self.state.account.clone().unwrap_or_default(),
                 folder: self.desk.folder().to_owned(),
                 open: self.open.clone(),
+                private: self.desk.locked().clone(),
+                seen: self.shifts,
             },
             soon: changed,
         }))
@@ -728,11 +734,21 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         effects
     }
 
-    /// A sync is moving a note: whether it is private goes on with it (FR-70).
+    /// A sync is moving a note, and whether it is private goes on with it
+    /// (FR-70), or brings that from another computer (FR-82).
     fn shift(&mut self, shift: &Shift) -> Vec<Effect> {
+        self.shifts += 1;
         let changed = match shift {
             Shift::Follows { from, to } => self.desk.carry_lock(from, to),
             Shift::Gone(place) => self.desk.drop_lock(place),
+            Shift::Private(place) | Shift::Public(place) => {
+                let private = matches!(shift, Shift::Private(_));
+                let changes = self.desk.locked().contains(place) != private;
+                if changes {
+                    self.desk.set_locked(place.clone(), private);
+                }
+                changes
+            }
         };
         if !changed {
             return Vec::new();
@@ -2785,6 +2801,8 @@ mod tests {
                 account: ANA.to_owned(),
                 folder: "/notes".into(),
                 open: open.iter().map(|&it| it.to_owned()).collect(),
+                private: BTreeSet::new(),
+                seen: 0,
             },
             soon,
         })
@@ -3047,6 +3065,46 @@ mod tests {
         assert_eq!(locks(&effects), (vec!["b.md"], vec!["b*".to_owned()]));
         let kept = session.memory.load().locked;
         assert_eq!(kept, BTreeSet::from(["/notes/b.md".into()]));
+    }
+
+    #[test]
+    fn which_notes_are_private_goes_to_drive_and_comes_from_it() {
+        let store = Memory::default();
+        store.put("/notes/a.md", b"a");
+        store.put("/notes/b.md", b"b");
+        let mut session = on(&store);
+        let order = |session: &mut Test, message| {
+            let effects = session.receive(message);
+            let order = effects.into_iter().find_map(|effect| match effect {
+                Effect::Cloud(Order::Sync { scope, soon }) => Some((scope, soon)),
+                _ => None,
+            });
+            let (scope, soon) = order.unwrap();
+            assert!(soon);
+            (scope.private, scope.seen)
+        };
+        let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<BTreeSet<_>>();
+        let sent = order(&mut session, lock("a.md", true));
+        assert_eq!(sent, (paths(&["/notes/a.md"]), 0));
+        // From another computer, one that is open hides at once.
+        session.receive(open("b.md"));
+        let private = || News::Shifted(Shift::Private("/notes/b.md".into()));
+        let effects = session.hear(private());
+        let open = vec!["b*".to_owned()];
+        assert_eq!(locks(&effects), (vec!["a.md", "b.md"], open));
+        assert_eq!(
+            session.memory.load().locked,
+            paths(&["/notes/a.md", "/notes/b.md"])
+        );
+        // Told again, it hides nothing that the user asked to see.
+        assert_eq!(session.hear(private()), []);
+        let public = || News::Shifted(Shift::Public("/notes/a.md".into()));
+        let effects = session.hear(public());
+        assert_eq!(locks(&effects).0, ["b.md"]);
+        assert_eq!(session.hear(public()), []);
+        // Each order says how much of that it knows of.
+        let sent = order(&mut session, lock("a.md", true));
+        assert_eq!(sent, (paths(&["/notes/a.md", "/notes/b.md"]), 4));
     }
 
     #[test]

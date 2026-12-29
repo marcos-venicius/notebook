@@ -2,6 +2,7 @@
 //! steps that `domain::sync` says. Whatever is about to be written over or
 //! deleted, on either side, is looked at again right before.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,17 @@ pub struct Ledger {
     pub disks: BTreeSet<String>,
 }
 
+impl Ledger {
+    /// What both sides had, as [`plan`] takes it.
+    fn known(&self) -> There {
+        let known = self.items.iter().map(|(path, known)| {
+            let item = known.sum.clone().map_or(Item::Folder, Item::File);
+            (path.clone(), (known.id.clone(), item))
+        });
+        known.collect()
+    }
+}
+
 /// What is in the notes folder.
 #[derive(Debug, Default)]
 struct Scanned {
@@ -48,8 +60,14 @@ struct Scanned {
 struct Turn<'a> {
     scope: &'a Scope,
     here: &'a Here,
+    /// What Drive had before any step.
+    there: There,
     /// What was in each note that is about to go to the trash here.
     going: Vec<(PathBuf, Vec<u8>)>,
+    /// The notes here that are private, as they are now.
+    private: &'a RefCell<BTreeSet<PathBuf>>,
+    /// The IDs of those that are private in Drive.
+    marked: RefCell<BTreeSet<String>>,
     tell: &'a dyn Fn(Shift),
 }
 
@@ -61,6 +79,9 @@ pub struct Known {
     /// A code of what was in the file; none for a folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sum: Option<String>,
+    /// Whether it was private on both sides (FR-82).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// Which notes to sync, and how.
@@ -73,6 +94,11 @@ pub struct Scope {
     /// The notes in tabs, by path: nothing is done to them here. One that the
     /// user asked to reload is not among them (FR-79).
     pub open: BTreeSet<String>,
+    /// The notes here that are private (FR-70).
+    pub private: BTreeSet<PathBuf>,
+    /// How many [`Shift`]s were in that when it was taken: a sync may tell more
+    /// before this one starts.
+    pub seen: usize,
 }
 
 /// What came of it.
@@ -98,6 +124,29 @@ pub enum Shift {
     },
     /// There is no note here any more.
     Gone(PathBuf),
+    /// The note here, or about to be, is private (FR-82).
+    Private(PathBuf),
+    /// The note here is no longer private.
+    Public(PathBuf),
+}
+
+impl Shift {
+    /// Does to the notes that are `private` what this says.
+    pub fn apply(&self, private: &mut BTreeSet<PathBuf>) {
+        match self {
+            Self::Follows { from, to } => {
+                if private.contains(from) {
+                    private.insert(to.clone());
+                }
+            }
+            Self::Private(place) => {
+                private.insert(place.clone());
+            }
+            Self::Gone(place) | Self::Public(place) => {
+                private.remove(place);
+            }
+        }
+    }
 }
 
 /// The two sides, and what they had.
@@ -143,6 +192,11 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             unread,
             failed,
         } = self.scan(&scope.folder)?;
+        let private = RefCell::new(scope.private.clone());
+        let tell = &|shift: Shift| {
+            shift.apply(&mut private.borrow_mut());
+            tell(shift);
+        };
         let listing = self.drive.list()?;
         let root = match listing.root {
             Some(root) => root,
@@ -150,22 +204,21 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         };
         let mut placed = placed(&listing.files, &root);
         let mut ledger = self.remembered(scope, root, &here, disks);
-        let known = ledger.items.iter().map(|(path, known)| {
-            let item = known.sum.clone().map_or(Item::Folder, Item::File);
-            (path.clone(), (known.id.clone(), item))
-        });
-        let known: There = known.collect();
+        let known = ledger.known();
         // Whatever the steps are, one that was moved in Drive is the same note.
         let ways: BTreeMap<&String, &String> =
             known.iter().map(|(path, (id, _))| (id, path)).collect();
         for (to, (id, _)) in &placed.there {
-            if let Some(from) = ways.get(id).filter(|from| **from != to) {
+            // Another that is there still has to go, and would take it along.
+            let is_free = !here.contains_key(to);
+            if let Some(from) = ways.get(id).filter(|from| **from != to && is_free) {
                 tell(Shift::Follows {
                     from: scope.folder.join(from),
                     to: scope.folder.join(to),
                 });
             }
         }
+        self.find_renamed(scope, &here, &known, &listing.private, &ledger, tell);
         let mut synced = Synced {
             failed,
             ..Synced::default()
@@ -202,7 +255,10 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         let turn = Turn {
             scope,
             here: &here,
+            there: placed.there.clone(),
             going: going.collect(),
+            private: &private,
+            marked: RefCell::new(listing.private),
             tell,
         };
         for step in steps {
@@ -230,8 +286,134 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 self.kept.save(&ledger)?;
             }
         }
+        let marked = self.mark(&turn, &placed.there, &mut ledger, is_over);
         self.kept.save(&ledger)?;
+        synced.failed = synced.failed.or(marked?);
         Ok(synced)
+    }
+
+    /// Hides the notes that became private in Drive after they were renamed
+    /// here, which are known by what is in them.
+    fn find_renamed(
+        &self,
+        scope: &Scope,
+        here: &Here,
+        known: &There,
+        marked: &BTreeSet<String>,
+        ledger: &Ledger,
+        tell: &dyn Fn(Shift),
+    ) {
+        for (path, (id, item)) in known {
+            let is_news = marked.contains(id) && !was_private(ledger, path, id);
+            if is_news && here.get(path) != Some(item) {
+                for now in self.same(here, item) {
+                    tell(Shift::Private(scope.folder.join(now)));
+                }
+            }
+        }
+    }
+
+    /// Makes the same notes private on both sides (FR-82), and gives why one
+    /// could not be. As each is private or not, only one side can have changed
+    /// since the last time, or both did the same.
+    fn mark(
+        &self,
+        turn: &Turn,
+        there: &There,
+        ledger: &mut Ledger,
+        is_over: &dyn Fn() -> bool,
+    ) -> Result<Option<String>, Trouble> {
+        let mut failed = None;
+        for (path, known) in &mut ledger.items {
+            let place = turn.scope.folder.join(path);
+            let ours = turn.private.borrow().contains(&place);
+            let theirs = turn.marked.borrow().contains(&known.id);
+            let is_there = there.get(path).is_some_and(|(id, _)| *id == known.id);
+            if (ours == known.private && theirs == ours) || !is_there || !self.store.exists(&place)
+            {
+                continue;
+            }
+            if ours == known.private {
+                if theirs {
+                    (turn.tell)(Shift::Private(place));
+                } else if turn.scope.open.contains(path) {
+                    // It would show at once: this waits for its tab to close.
+                    continue;
+                } else {
+                    (turn.tell)(Shift::Public(place));
+                }
+                known.private = theirs;
+                continue;
+            }
+            if ours != theirs {
+                if is_over() {
+                    break;
+                }
+                match self.drive.mark(&known.id, ours) {
+                    Err(Trouble::Failed(why)) => {
+                        failed.get_or_insert(why);
+                        continue;
+                    }
+                    done => done?,
+                }
+            }
+            known.private = ours;
+        }
+        Ok(failed)
+    }
+
+    /// The notes that are `here` with what `item` has. Empty ones are not the
+    /// same for that.
+    fn same<'h>(&self, here: &'h Here, item: &Item) -> Vec<&'h String> {
+        if *item == Item::Folder || *item == Item::File((self.sum)(b"")) {
+            return Vec::new();
+        }
+        let same = here.iter().filter(|it| it.1 == item);
+        same.map(|it| it.0).collect()
+    }
+
+    /// Hides what is about to be at `path`, when it is private in Drive or was
+    /// a private note that another took the place of: it is never here without
+    /// that being known. Unless `is_new` here, one that was private on both
+    /// sides stays as the user has it.
+    fn hide(&self, turn: &Turn, path: &str, there: &There, ledger: &Ledger, is_new: bool) {
+        let Some((id, item)) = there.get(path) else {
+            return;
+        };
+        let is_news = is_new || !was_private(ledger, path, id);
+        let folder = &turn.scope.folder;
+        let is_from = |from: &String| {
+            let is_there = turn.there.get(from).is_some_and(|it| it.1 == *item);
+            !is_there && turn.scope.private.contains(&folder.join(from))
+        };
+        if (is_news && turn.marked.borrow().contains(id))
+            || self.same(turn.here, item).into_iter().any(is_from)
+        {
+            (turn.tell)(Shift::Private(folder.join(path)));
+        }
+    }
+
+    /// What moved here from `from` to `to`, maybe by another program, goes on
+    /// private.
+    fn follow(&self, turn: &Turn, from: &str, to: &str) {
+        let folder = &turn.scope.folder;
+        let (from, to) = (folder.join(from), folder.join(to));
+        let private = turn.private.borrow().clone();
+        for old in private {
+            let Ok(way) = old.strip_prefix(&from) else {
+                continue;
+            };
+            // Joined to nothing, a path would end in a slash.
+            let new = to.components().chain(way.components()).collect();
+            // With one there, it was not that which moved.
+            if !self.store.exists(&old) {
+                (turn.tell)(Shift::Follows {
+                    from: old.clone(),
+                    to: new,
+                });
+                (turn.tell)(Shift::Gone(old));
+            }
+        }
     }
 
     /// What both sides had the last time, for what it still says something of.
@@ -370,7 +552,10 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 ledger.items.remove(&path);
             }
             Step::Send(path) => self.send(path, turn, there, ledger)?,
-            Step::MoveThere(from, to) => self.move_there(&from, &to, placed, ledger)?,
+            Step::MoveThere(from, to) => {
+                self.follow(turn, &from, &to);
+                self.move_there(&from, &to, placed, ledger)?;
+            }
             Step::TrashThere(path) => {
                 if let Some((id, item)) = there.get(&path).cloned() {
                     let now = self.drive.look(&id)?;
@@ -394,14 +579,21 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             Step::Clash(path) => {
                 // Before anything is moved, so that the note is never missing.
                 let bytes = self.download(&path, there)?;
+                self.hide(turn, &path, there, ledger, false);
                 let place = scope.folder.join(&path);
-                let copy = scope.folder.join(self.copy_of(scope, &path));
+                let beside = self.copy_of(scope, &path);
+                let copy = scope.folder.join(&beside);
                 tell(Shift::Follows {
                     from: place.clone(),
                     to: copy.clone(),
                 });
                 self.store.rename(&place, &copy)?;
+                // What was here may be another note, no matter if private.
+                self.hide(turn, &path, there, ledger, true);
                 self.put(path, &bytes, scope, there, ledger)?;
+                // At once: where the note was deleted for having moved to this
+                // path, it is still known by what is in the copy.
+                self.send(beside, turn, there, ledger)?;
             }
             Step::MoveHere(from, to) => {
                 let is_free = self.is_inside(scope, &to) && self.now(scope, &to)?.is_none();
@@ -510,6 +702,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             // Another took the path of this one, which was deleted.
             self.store.trash(&place)?;
         }
+        self.hide(turn, &path, there, ledger, now.is_none());
         self.put(path, &bytes, scope, there, ledger)
     }
 
@@ -534,10 +727,14 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         let bytes = self.store.read(&place)?;
         let item = Item::File((self.sum)(&bytes));
         let Some((id, before)) = there.get(&path).cloned() else {
-            let Some(id) = self.drive.create(&name, &parent, &bytes)? else {
+            let private = turn.private.borrow().contains(&place);
+            let Some(id) = self.drive.create(&name, &parent, &bytes, private)? else {
                 // Its folder was deleted right before: the next time makes both.
                 return Ok(());
             };
+            if private {
+                turn.marked.borrow_mut().insert(id.clone());
+            }
             there.insert(path.clone(), (id.clone(), item.clone()));
             learn(ledger, path, id, &item);
             return Ok(());
@@ -559,6 +756,10 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 from: place,
                 to: copy.clone(),
             });
+            // It may have become private along with that.
+            if self.drive.is_private(&id)? {
+                (turn.tell)(Shift::Private(copy.clone()));
+            }
             self.store.write(&copy, &bytes)?;
         }
         Ok(())
@@ -655,7 +856,14 @@ fn learn(ledger: &mut Ledger, path: String, id: String, item: &Item) {
         Item::File(sum) => Some(sum.clone()),
         Item::Folder => None,
     };
-    ledger.items.insert(path, Known { id, sum });
+    let private = was_private(ledger, &path, &id);
+    ledger.items.insert(path, Known { id, sum, private });
+}
+
+/// Whether what is at `path`, with this ID in Drive, was private on both sides.
+fn was_private(ledger: &Ledger, path: &str, id: &str) -> bool {
+    let known = ledger.items.get(path);
+    known.is_some_and(|known| known.id == id && known.private)
 }
 
 #[cfg(test)]
@@ -673,6 +881,7 @@ mod tests {
         disk: &'static Memory,
         kept: Kept<Ledger>,
         open: BTreeSet<String>,
+        private: RefCell<BTreeSet<PathBuf>>,
         /// How many steps there is time for.
         steps: Cell<usize>,
         /// Where notes went, as `from>to`, or `from>` for one gone, and what
@@ -688,6 +897,7 @@ mod tests {
                 disk: Box::leak(Box::default()),
                 kept: Kept::default(),
                 open: BTreeSet::new(),
+                private: RefCell::default(),
                 steps: Cell::new(usize::MAX),
                 shifts: RefCell::default(),
             };
@@ -712,7 +922,27 @@ mod tests {
                 account: "ana".to_owned(),
                 folder: "/n".into(),
                 open: self.open.clone(),
+                private: self.private.borrow().clone(),
+                seen: 0,
             }
+        }
+
+        /// Makes a note private, or no longer so.
+        fn lock(&self, path: &str, private: bool) {
+            let place = Path::new("/n").join(path);
+            if private {
+                self.private.borrow_mut().insert(place);
+            } else {
+                self.private.borrow_mut().remove(&place);
+            }
+        }
+
+        /// The notes that are private and are here.
+        fn locks(&self) -> Vec<String> {
+            let private = self.private.borrow();
+            let here = private.iter().filter(|it| self.disk.exists(it));
+            here.map(|it| it.strip_prefix("/n").unwrap().display().to_string())
+                .collect()
         }
 
         fn sync(&self, drive: &FakeDrive) -> Result<Synced, Trouble> {
@@ -734,9 +964,12 @@ mod tests {
             let is_over = || self.steps.replace(self.steps.get().wrapping_sub(1)) == 0;
             let way = |place: &Path| place.strip_prefix("/n").unwrap().display().to_string();
             syncing.run(scope, &is_over, &|shift| {
+                shift.apply(&mut self.private.borrow_mut());
                 let shift = match shift {
                     Shift::Follows { from, to } => format!("{}>{}", way(&from), way(&to)),
                     Shift::Gone(from) => format!("{}>", way(&from)),
+                    Shift::Private(place) => format!("+{}", way(&place)),
+                    Shift::Public(place) => format!("-{}", way(&place)),
                 };
                 self.shifts.borrow_mut().push((shift, self.tree()));
             })
@@ -1647,6 +1880,34 @@ mod tests {
     }
 
     #[test]
+    fn a_private_note_sent_by_two_at_once_has_a_private_copy() {
+        let (one, two, drive) = two();
+        one.put("a.md=from one");
+        two.lock("a.md", true);
+        at_once(two, "a.md=from two", &drive, "Patch");
+        assert_eq!(
+            shifts(&one, &drive),
+            ["a.md>a (pc, 2026-12-28).md", "+a (pc, 2026-12-28).md"]
+        );
+        one.sync(&drive).unwrap();
+        assert_eq!(one.locks(), ["a (pc, 2026-12-28).md", "a.md"]);
+    }
+
+    #[test]
+    fn the_ledger_says_only_of_the_private_that_they_are() {
+        let known = |private| Known {
+            id: "x".to_owned(),
+            sum: None,
+            private,
+        };
+        assert_eq!(toml::to_string(&known(false)).unwrap(), "id = \"x\"\n");
+        let text = toml::to_string(&known(true)).unwrap();
+        assert_eq!(text, "id = \"x\"\nprivate = true\n");
+        // One of before the marks says of no note that it is.
+        assert_eq!(toml::from_str::<Known>("id = \"x\"").unwrap(), known(false));
+    }
+
+    #[test]
     fn a_note_changed_right_as_it_is_deleted_comes_back() {
         let (one, two, drive) = two();
         one.disk.remove("/n/a.md");
@@ -1778,88 +2039,517 @@ mod tests {
         );
     }
 
+    /// The names of what is private in each computer and in Drive, once it has
+    /// all gone to all.
+    fn private(one: &Computer, two: &Computer, drive: &FakeDrive) -> [Vec<String>; 3] {
+        for computer in [one, two, one] {
+            assert_eq!(computer.sync(drive), Ok(Synced::default()));
+        }
+        one.settle(drive);
+        two.settle(drive);
+        let mut there = drive.private();
+        there.sort();
+        [one.locks(), two.locks(), there]
+    }
+
+    /// The same names on both computers and in Drive.
+    fn all(names: &[&str]) -> [Vec<String>; 3] {
+        let names: Vec<String> = names.iter().map(|&it| it.to_owned()).collect();
+        [names.clone(), names.clone(), names]
+    }
+
+    #[test]
+    fn a_note_private_on_one_computer_is_on_the_other_until_it_no_longer_is() {
+        let (one, two, drive) = two();
+        one.lock("a.md", true);
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        // Any of them may take it back.
+        two.lock("a.md", false);
+        assert_eq!(private(&one, &two, &drive), all(&[]));
+        // Both at once agree.
+        one.lock("a.md", true);
+        two.lock("a.md", true);
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        // Changing it in between keeps it so.
+        one.put("a.md=new");
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        assert_eq!(two.disk.get("/n/a.md").unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_new_private_note_is_never_there_without_its_lock() {
+        let (one, two, drive) = two();
+        one.put("c.md=3");
+        one.lock("c.md", true);
+        one.sync(&drive).unwrap();
+        let asked = drive.asked.borrow().clone();
+        assert!(!asked.iter().any(|it| it.starts_with("Patch")), "{asked:?}");
+        assert_eq!(drive.private(), ["c.md"]);
+        two.shifts.borrow_mut().clear();
+        two.sync(&drive).unwrap();
+        // It is told before the note is here.
+        let shifts = two.shifts.take();
+        assert_eq!(shifts.len(), 1);
+        assert_eq!(shifts[0].0, "+c.md");
+        assert!(!shifts[0].1.contains(&"c.md=3".to_owned()));
+    }
+
+    #[test]
+    fn a_private_note_that_changed_on_both_has_a_private_copy() {
+        let (one, two, drive) = two();
+        one.put("a.md=one");
+        one.lock("a.md", true);
+        one.sync(&drive).unwrap();
+        two.put("a.md=two");
+        two.sync(&drive).unwrap();
+        assert_eq!(two.locks(), ["a (pc, 2026-12-28).md", "a.md"]);
+        // One made in its place where it was deleted is another, and is not.
+        let (one, two, drive) = two_private();
+        one.put("a.md=changed");
+        one.sync(&drive).unwrap();
+        two.lock("a.md", false);
+        two.put("a.md=another");
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        assert_eq!(one.disk.get("/n/a.md").unwrap(), b"changed");
+    }
+
+    #[test]
+    fn computers_that_meet_take_a_note_as_private_when_one_does() {
+        for first in [true, false] {
+            let drive = FakeDrive::default();
+            let (one, two) = (Computer::with(&["a.md=1"]), Computer::with(&["a.md=1"]));
+            if first { &one } else { &two }.lock("a.md", true);
+            assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        }
+        // Sent at once, one of the two files stays.
+        for first in [true, false] {
+            let drive = FakeDrive::default();
+            let one = Computer::with(&["a.md=1"]);
+            one.sync(&drive).unwrap();
+            let two = Computer::with(&[]);
+            two.sync(&drive).unwrap();
+            for computer in [&one, &two] {
+                computer.put("b.md=2");
+            }
+            if first { &one } else { &two }.lock("b.md", true);
+            one.sync(&drive).unwrap();
+            at_once(two, "c.md=3", &drive, "Get");
+            let third = Computer::with(&[]);
+            third.sync(&drive).unwrap();
+            if first {
+                assert_eq!(third.locks(), ["b.md"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_private_note_in_a_tab_hides_at_once_and_shows_only_once_closed() {
+        let (one, mut two, drive) = two();
+        two.open = ["a.md".to_owned()].into();
+        one.lock("a.md", true);
+        one.sync(&drive).unwrap();
+        two.sync(&drive).unwrap();
+        assert_eq!(two.locks(), ["a.md"]);
+        one.lock("a.md", false);
+        one.sync(&drive).unwrap();
+        two.sync(&drive).unwrap();
+        assert_eq!(two.locks(), ["a.md"]);
+        assert_eq!(drive.private(), [""; 0]);
+        two.open.clear();
+        assert_eq!(private(&one, &two, &drive), all(&[]));
+    }
+
+    #[test]
+    fn a_private_note_that_another_program_moves_goes_on_private() {
+        for (from, to, note, moved) in [
+            ("a.md", "b.md", "a.md", "b.md"),
+            ("A", "B", "A/b.md", "B/b.md"),
+        ] {
+            let (one, two, drive) = two();
+            one.lock(note, true);
+            private(&one, &two, &drive);
+            let place = |path: &str| Path::new("/n").join(path);
+            (&one.disk).rename(&place(from), &place(to)).unwrap();
+            one.shifts.borrow_mut().clear();
+            one.sync(&drive).unwrap();
+            let shifts = one.shifts.take().into_iter().map(|it| it.0);
+            let expected = [format!("{note}>{moved}"), format!("{note}>")];
+            assert_eq!(shifts.collect::<Vec<_>>(), expected);
+            assert_eq!(*one.private.borrow(), [place(moved)].into());
+            two.sync(&drive).unwrap();
+            assert_eq!(two.locks(), [moved]);
+        }
+        // Another in its place is not what moved.
+        let (one, _, drive) = two();
+        one.lock("b.md", true);
+        one.put("b.md=1");
+        one.put("a.md=2");
+        one.lock("a.md", true);
+        one.lock("b.md", false);
+        one.sync(&drive).unwrap();
+        assert_eq!(one.locks(), ["a.md"]);
+    }
+
+    #[test]
+    fn a_name_that_another_note_leaves_keeps_the_lock_from_it() {
+        let (one, two, drive) = two();
+        one.put("c.md=3");
+        one.lock("a.md", true);
+        private(&one, &two, &drive);
+        // In Drive, `c.md` goes to `d.md` and `a.md` takes its name.
+        drive.change("c.md", |file| "d.md".clone_into(&mut file.name));
+        drive.change("a.md", |file| "c.md".clone_into(&mut file.name));
+        assert_eq!(private(&one, &two, &drive), all(&["c.md"]));
+        assert_eq!(one.disk.get("/n/d.md").unwrap(), b"3");
+    }
+
+    #[test]
+    fn a_note_renamed_on_both_before_one_knew_it_is_private_hides_on_both() {
+        let (one, two, drive) = two();
+        one.lock("a.md", true);
+        let rename = |computer: &Computer, to: &str| {
+            let to = Path::new("/n").join(to);
+            (&computer.disk).rename(Path::new("/n/a.md"), &to).unwrap();
+        };
+        rename(&one, "b.md");
+        rename(&two, "c.md");
+        two.put("A/other.md=other");
+        one.sync(&drive).unwrap();
+        assert_eq!(private(&one, &two, &drive), all(&["b.md", "c.md"]));
+        // Also when the one that knows comes last.
+        let (one, two, drive) = self::two();
+        rename(&two, "c.md");
+        two.sync(&drive).unwrap();
+        rename(&one, "b.md");
+        one.lock("b.md", true);
+        assert_eq!(private(&one, &two, &drive), all(&["b.md", "c.md"]));
+        // Also when that one put another in its place, and was the first.
+        let (one, two, drive) = self::two();
+        rename(&two, "b.md");
+        two.put("a.md=another");
+        two.sync(&drive).unwrap();
+        one.lock("a.md", true);
+        assert_eq!(private(&one, &two, &drive), all(&["a.md", "b.md"]));
+        // An empty note is not the same as any other for that.
+        let (one, two, drive) = self::two();
+        one.put("a.md=");
+        one.lock("a.md", true);
+        two.put("b.md=");
+        two.sync(&drive).unwrap();
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        // Also with another in its place.
+        let (one, two, drive) = self::two();
+        one.lock("a.md", true);
+        rename(&two, "b.md");
+        two.put("a.md=another");
+        one.sync(&drive).unwrap();
+        assert_eq!(private(&one, &two, &drive), all(&["a.md", "b.md"]));
+        // One that is where it was gives its lock to no other like it.
+        let (one, two, drive) = self::two();
+        one.lock("a.md", true);
+        two.put("c.md=1");
+        one.sync(&drive).unwrap();
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+        // Nor does one that is no longer private here on purpose.
+        rename(&two, "b.md");
+        two.disk.remove("/n/c.md");
+        two.private.borrow_mut().clear();
+        assert_eq!(private(&one, &two, &drive), all(&[]));
+    }
+
+    #[test]
+    fn a_mark_that_does_not_go_is_tried_again() {
+        let (one, _, drive) = two();
+        one.lock("a.md", true);
+        one.lock("A/b.md", true);
+        let refuse = |drive: &FakeDrive| {
+            *drive.refuses.borrow_mut() = Some((0, Ok(error(400, "odd"))));
+        };
+        *drive.once.borrow_mut() = true;
+        meanwhile(&drive, "Patch", refuse);
+        // One that cannot go does not keep the other from it.
+        let failed = one.sync(&drive).unwrap().failed;
+        assert_eq!(failed, Some("HTTP 400 odd".to_owned()));
+        assert_eq!(drive.private(), ["a.md"]);
+        assert_eq!(one.sync(&drive), Ok(Synced::default()));
+        assert_eq!(drive.private().len(), 2);
+        // With no connection, nothing is taken as done.
+        one.lock("a.md", false);
+        *drive.once.borrow_mut() = false;
+        meanwhile(&drive, "Patch", |drive| {
+            *drive.refuses.borrow_mut() = Some((0, Err("gone".to_owned())));
+        });
+        let gone = Trouble::Offline("gone".to_owned());
+        assert_eq!(one.sync(&drive), Err(gone));
+        drive.refuses.borrow_mut().take();
+        one.sync(&drive).unwrap();
+        assert_eq!(drive.private(), ["b.md"]);
+    }
+
+    #[test]
+    fn marking_stops_when_it_is_over() {
+        let (one, _, drive) = two();
+        one.lock("a.md", true);
+        one.lock("A/b.md", true);
+        one.steps.set(1);
+        one.sync(&drive).unwrap();
+        assert_eq!(drive.private(), ["b.md"]);
+        one.steps.set(usize::MAX);
+        one.sync(&drive).unwrap();
+        assert_eq!(drive.private().len(), 2);
+    }
+
+    #[test]
+    fn a_note_that_is_on_one_side_alone_changes_no_mark() {
+        // Deleted in Drive, and still here in a tab.
+        let (mut one, two, drive) = two();
+        one.lock("a.md", true);
+        private(&one, &two, &drive);
+        one.open = ["a.md".to_owned()].into();
+        drive.change("a.md", |file| file.trashed = true);
+        one.sync(&drive).unwrap();
+        one.open.clear();
+        one.shifts.borrow_mut().clear();
+        drive.change("b.md", |file| file.private = true);
+        // Changed there right as it is deleted here: it comes back private.
+        two.lock("a.md", true);
+        assert_eq!(one.locks(), ["a.md"]);
+        one.sync(&drive).unwrap();
+        let shifts: Vec<String> = one.shifts.take().into_iter().map(|it| it.0).collect();
+        assert_eq!(shifts, ["a.md>", "+A/b.md"]);
+        let (one, two, drive) = two_private();
+        one.disk.remove("/n/a.md");
+        one.lock("a.md", false);
+        meanwhile(&drive, "fields=trashed", |drive| {
+            drive.change("a.md", |file| file.bytes = b"new".to_vec());
+        });
+        one.sync(&drive).unwrap();
+        assert_eq!(drive.private(), ["a.md"]);
+        assert_eq!(private(&one, &two, &drive), all(&["a.md"]));
+    }
+
+    /// Two computers with `a.md` private.
+    fn two_private() -> (Computer, Computer, FakeDrive) {
+        let (one, two, drive) = two();
+        one.lock("a.md", true);
+        private(&one, &two, &drive);
+        (one, two, drive)
+    }
+
+    /// Things done at random on two computers, one syncing in the middle of the
+    /// other too.
+    struct History {
+        // Left behind, so that one can sync in the middle of the other.
+        one: &'static Computer,
+        two: &'static Computer,
+        drive: &'static FakeDrive,
+        chance: u64,
+        /// How many texts were written, which makes each unlike the others.
+        written: usize,
+        /// What was written and nobody who saw it wrote over or deleted.
+        newest: BTreeSet<String>,
+        /// What is in the notes that became private.
+        secrets: BTreeSet<String>,
+        /// Whether no one makes a note public again, nor renames it with
+        /// another program, which leaves its lock behind.
+        is_strict: bool,
+    }
+
+    impl History {
+        fn of(seed: u64) -> Self {
+            let (one, two, drive) = two();
+            Self {
+                one: Box::leak(Box::new(one)),
+                two: Box::leak(Box::new(two)),
+                drive: Box::leak(Box::new(drive)),
+                chance: seed,
+                written: 0,
+                newest: BTreeSet::new(),
+                secrets: BTreeSet::new(),
+                is_strict: seed.is_multiple_of(2),
+            }
+        }
+
+        fn next(&mut self, most: u64) -> u64 {
+            self.chance = self
+                .chance
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (self.chance >> 33) % most
+        }
+
+        fn pick<T: Copy>(&mut self, all: &[T]) -> T {
+            let at = self.next(u64::try_from(all.len()).unwrap());
+            all[usize::try_from(at).unwrap()]
+        }
+
+        fn path(&mut self) -> &'static str {
+            self.pick(&["a.md", "A/b.md", "c.md", "B/d.md", "B/C/e.md", "A/a.md"])
+        }
+
+        /// Whether a lock goes with what is renamed, as in Notebook.
+        fn in_notebook(&mut self) -> bool {
+            self.is_strict || self.next(2) == 0
+        }
+
+        /// Does one thing on one of the computers.
+        fn step(&mut self) {
+            let computers = [self.one, self.two];
+            let at = usize::try_from(self.next(2)).unwrap();
+            let (computer, other) = (computers[at], computers[1 - at]);
+            let path = self.path();
+            match self.next(9) {
+                0 | 1 => self.write(computer, path),
+                2 => self.rename(computer, path),
+                3 => {
+                    if let Some(old) = text_at(computer, path) {
+                        self.forget(&old);
+                        computer.disk.remove(&format!("/n/{path}"));
+                        computer.lock(path, false);
+                    }
+                }
+                4 => {
+                    // The other syncs too, in the middle of it.
+                    let asked = ["Post", "Patch", "alt=media", "fields=trashed", "Get"];
+                    let asked = self.pick(&asked);
+                    if self.next(3) == 0 {
+                        meanwhile(self.drive, asked, move |drive| {
+                            other.sync(drive).unwrap();
+                        });
+                    }
+                    computer.sync(self.drive).unwrap();
+                    self.drive.meanwhile.borrow_mut().take();
+                }
+                5 => {
+                    computer.sync(self.drive).unwrap();
+                }
+                6 => self.rename_folder(computer),
+                _ => self.lock(computer, path),
+            }
+        }
+
+        /// What was there was seen by who took it away, and is no more.
+        fn forget(&mut self, old: &str) {
+            self.newest.remove(old);
+            self.secrets.remove(old);
+        }
+
+        fn write(&mut self, computer: &Computer, path: &str) {
+            self.written += 1;
+            let text = format!("text{}", self.written);
+            if let Some(old) = text_at(computer, path) {
+                self.forget(&old);
+            }
+            if is_locked(computer, path) {
+                self.secrets.insert(text.clone());
+            }
+            computer.put(&format!("{path}={text}"));
+            self.newest.insert(text);
+        }
+
+        fn rename(&mut self, computer: &Computer, path: &str) {
+            let to = self.path();
+            if let Some(text) = text_at(computer, path).filter(|_| text_at(computer, to).is_none())
+            {
+                computer.disk.remove(&format!("/n/{path}"));
+                computer.put(&format!("{to}={text}"));
+                if is_locked(computer, path) && self.in_notebook() {
+                    computer.lock(path, false);
+                    computer.lock(to, true);
+                }
+            }
+        }
+
+        fn rename_folder(&mut self, computer: &Computer) {
+            let folders = ["A", "B", "B/C", "D"];
+            let from = Path::new("/n").join(self.pick(&folders));
+            let to = Path::new("/n").join(self.pick(&folders));
+            let disk = &computer.disk;
+            if !disk.exists(&from) || disk.exists(&to) || to.starts_with(&from) {
+                return;
+            }
+            disk.create_folder(to.parent().unwrap()).unwrap();
+            disk.rename(&from, &to).unwrap();
+            if self.in_notebook() {
+                let private = computer.private.take().into_iter();
+                let moved = private.map(|it| match it.strip_prefix(&from) {
+                    Ok(way) => to.join(way),
+                    Err(_) => it,
+                });
+                computer.private.replace(moved.collect());
+            }
+        }
+
+        fn lock(&mut self, computer: &Computer, path: &str) {
+            let private = self.is_strict || self.next(3) > 0;
+            let Some(text) = text_at(computer, path) else {
+                return;
+            };
+            computer.lock(path, private);
+            // Another with the same in it is a note of its own.
+            let end = format!("={text}");
+            let is_only = |it: &Computer| {
+                let tree = it.tree();
+                tree.iter().filter(|note| note.ends_with(&end)).count() < 2
+            };
+            if private && is_only(self.one) && is_only(self.two) {
+                self.secrets.insert(text);
+            }
+        }
+
+        /// What was written and is on neither, once both are the same.
+        fn lost(&mut self) -> Vec<String> {
+            // A note put in a folder right as that goes to the trash goes too.
+            let files = self.drive.files.borrow();
+            for note in files.iter().filter(|it| it.swept) {
+                let text = String::from_utf8(note.bytes.clone()).unwrap();
+                self.newest.remove(&text);
+            }
+            let tree = self.one.tree();
+            let there: BTreeSet<String> = tree
+                .iter()
+                .filter_map(|it| Some(it.split_once('=')?.1.to_owned()))
+                .collect();
+            self.newest.difference(&there).cloned().collect()
+        }
+
+        /// What is in a note that became private, and shows now.
+        fn shown(&self) -> Vec<String> {
+            let (mut hidden, mut shown) = (BTreeSet::new(), BTreeSet::new());
+            for note in self.one.tree() {
+                if let Some((path, text)) = note.split_once('=') {
+                    let side = if is_locked(self.one, path) {
+                        &mut hidden
+                    } else {
+                        &mut shown
+                    };
+                    side.insert(text.to_owned());
+                }
+            }
+            // Two may have the same in them, as one that each renamed.
+            shown.retain(|it| self.is_strict && self.secrets.contains(it) && !hidden.contains(it));
+            shown.into_iter().collect()
+        }
+    }
+
+    fn text_at(computer: &Computer, path: &str) -> Option<String> {
+        let bytes = computer.disk.get(&format!("/n/{path}"))?;
+        Some(String::from_utf8(bytes).unwrap())
+    }
+
+    fn is_locked(computer: &Computer, path: &str) -> bool {
+        let place = Path::new("/n").join(path);
+        computer.private.borrow().contains(&place)
+    }
+
     #[test]
     fn whatever_is_done_on_two_computers_they_end_the_same_and_lose_nothing() {
         for seed in 1..=60_u64 {
-            let (one, two, drive) = two();
-            // Left behind, so that one can sync in the middle of the other.
-            let one: &'static Computer = Box::leak(Box::new(one));
-            let two: &'static Computer = Box::leak(Box::new(two));
-            let drive: &'static FakeDrive = Box::leak(Box::new(drive));
-            let mut chance = seed;
-            let mut next = |most: u64| {
-                chance = chance
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1);
-                (chance >> 33) % most
-            };
-            let paths = ["a.md", "A/b.md", "c.md", "B/d.md", "B/C/e.md", "A/a.md"];
-            let mut written = 0;
-            let mut newest = BTreeSet::new();
+            let mut history = History::of(seed);
             for _ in 0..25 {
-                let computer = if next(2) == 0 { one } else { two };
-                let pick = |at: u64| paths[usize::try_from(at).unwrap()];
-                let path = format!("/n/{}", pick(next(6)));
-                match next(7) {
-                    6 => {
-                        let folders = ["A", "B", "B/C", "D"];
-                        let mut pick = || {
-                            let at = usize::try_from(next(4)).unwrap();
-                            Path::new("/n").join(folders[at])
-                        };
-                        let (from, to) = (pick(), pick());
-                        let disk = &computer.disk;
-                        if disk.exists(&from) && !disk.exists(&to) && !to.starts_with(&from) {
-                            disk.create_folder(to.parent().unwrap()).unwrap();
-                            disk.rename(&from, &to).unwrap();
-                        }
-                    }
-                    0 | 1 => {
-                        written += 1;
-                        let text = format!("text{written}");
-                        // What was there was seen by who wrote over it.
-                        if let Some(old) = computer.disk.get(&path) {
-                            newest.remove(&String::from_utf8(old).unwrap());
-                        }
-                        computer.disk.put(&path, text.as_bytes());
-                        newest.insert(text);
-                    }
-                    2 => {
-                        let to = format!("/n/{}", pick(next(6)));
-                        let bytes = computer.disk.get(&path);
-                        if let Some(bytes) = bytes.filter(|_| computer.disk.get(&to).is_none()) {
-                            computer.disk.remove(&path);
-                            computer.disk.put(&to, &bytes);
-                        }
-                    }
-                    3 => {
-                        if let Some(old) = computer.disk.get(&path) {
-                            newest.remove(&String::from_utf8(old).unwrap());
-                            computer.disk.remove(&path);
-                        }
-                    }
-                    4 => {
-                        // The other syncs too, in the middle of it.
-                        let asked = ["Post", "Patch", "alt=media", "fields=trashed", "Get"];
-                        let asked = asked[usize::try_from(next(5)).unwrap()];
-                        let other = if std::ptr::eq(computer, one) {
-                            two
-                        } else {
-                            one
-                        };
-                        if next(3) == 0 {
-                            meanwhile(drive, asked, move |drive| {
-                                other.sync(drive).unwrap();
-                            });
-                        }
-                        computer.sync(drive).unwrap();
-                        drive.meanwhile.borrow_mut().take();
-                    }
-                    _ => {
-                        computer.sync(drive).unwrap();
-                    }
-                }
+                history.step();
             }
+            let (one, two, drive) = (history.one, history.two, history.drive);
             for _ in 0..4 {
                 one.sync(drive).unwrap();
                 two.sync(drive).unwrap();
@@ -1871,19 +2561,17 @@ mod tests {
             let mut there = drive.tree();
             there.dedup();
             assert_eq!(one.tree(), there, "{seed}");
-            // A note put in a folder right as that goes to the trash goes too.
-            let files = drive.files.borrow();
-            let swept = files.iter().filter(|it| it.swept);
-            for note in swept {
-                newest.remove(&String::from_utf8(note.bytes.clone()).unwrap());
-            }
-            let there: BTreeSet<String> = one
-                .tree()
-                .iter()
-                .filter_map(|it| Some(it.split_once('=')?.1.to_owned()))
-                .collect();
-            let lost: Vec<&String> = newest.difference(&there).collect();
-            assert!(lost.is_empty(), "{seed}: {lost:?}");
+            assert_eq!(history.lost(), [""; 0], "{seed}");
+            assert_eq!(one.locks(), two.locks(), "{seed}");
+            let names = |mut paths: Vec<String>| {
+                for path in &mut paths {
+                    *path = path.rsplit('/').next().unwrap().to_owned();
+                }
+                paths.sort();
+                paths
+            };
+            assert_eq!(names(one.locks()), names(drive.private()), "{seed}");
+            assert_eq!(history.shown(), [""; 0], "{seed}");
         }
     }
 }

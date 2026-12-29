@@ -147,6 +147,9 @@ struct Work {
     orders: RefCell<VecDeque<Order>>,
     /// The notes to sync, and when.
     due: Option<(Scope, Instant)>,
+    /// All that syncs told of where notes went and which are private, since
+    /// the notes to sync may have been taken before some of it.
+    told: RefCell<Vec<Shift>>,
     /// What gives the access, as the keyring has it.
     refresh: Option<Secret>,
     /// The access, which holds for an hour.
@@ -284,6 +287,7 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             Order::Disconnect => {
                 *work = Work {
                     orders: work.orders.take().into(),
+                    told: work.told.take().into(),
                     ..Work::default()
                 };
                 if let Err(reason) = self.vault.clear() {
@@ -374,7 +378,14 @@ impl<W: Web, V: Vault, D: Door, S: NoteStore, L: Store<Ledger>> Cloud<W, V, D, S
             held.extend(orders.try_iter());
             held.iter().any(stops)
         };
-        let result = syncing.run(scope, &is_over, &|shift| tell(News::Shifted(shift)));
+        let mut scope = scope.clone();
+        for shift in work.told.borrow().iter().skip(scope.seen) {
+            shift.apply(&mut scope.private);
+        }
+        let result = syncing.run(&scope, &is_over, &|shift| {
+            work.told.borrow_mut().push(shift.clone());
+            tell(News::Shifted(shift));
+        });
         work.access = Some(access);
         result
     }
@@ -882,6 +893,8 @@ mod tests {
                 account: "ana".to_owned(),
                 folder: "/n".into(),
                 open: BTreeSet::new(),
+                private: BTreeSet::new(),
+                seen: 0,
             },
             soon,
         }
@@ -1014,6 +1027,34 @@ mod tests {
             SAME,
         ];
         assert_eq!(told(&cloud, &[order(false)], 4), expected);
+    }
+
+    #[test]
+    fn an_order_given_before_a_note_became_private_does_not_undo_it() {
+        let cloud = whole();
+        let mut work = Work::default();
+        let (_order, orders) = channel();
+        let sync = |work: &mut Work, seen: usize| {
+            let Order::Sync { mut scope, soon } = order(false) else {
+                unreachable!();
+            };
+            scope.seen = seen;
+            cloud.obey(Order::Sync { scope, soon }, &orders, &|_| {}, work);
+            cloud.sync(&orders, &|_| {}, work);
+        };
+        sync(&mut work, 0);
+        cloud.web.drive.change("a.md", |file| file.private = true);
+        sync(&mut work, 0);
+        // Neither of these knows yet, not even with the account left between.
+        sync(&mut work, 0);
+        assert_eq!(cloud.web.drive.private(), ["a.md"]);
+        cloud.obey(Order::Disconnect, &orders, &|_| {}, &mut work);
+        cloud.vault.save(&Secret("always".to_owned())).unwrap();
+        sync(&mut work, 0);
+        assert_eq!(cloud.web.drive.private(), ["a.md"]);
+        // This one does, and the user made it public since.
+        sync(&mut work, 1);
+        assert_eq!(cloud.web.drive.private(), [""; 0]);
     }
 
     #[test]

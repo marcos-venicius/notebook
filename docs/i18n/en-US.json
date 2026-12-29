@@ -104,7 +104,7 @@
   "privacy.kept.text": "All of it on your computer: what lets it into your Drive is in the system's keyring, never in a plain file, and your email and a list of what was synced are in the app's own files.",
   "privacy.kept.title": "What Notebook keeps of it",
   "privacy.meta": "Privacy policy — Notebook",
-  "privacy.sent.text": "Your notes, their folders and the images kept with them, in a folder of your Drive, so that they are the same on your computers. They are stored as they are, private notes included, and whoever has access to your Google account can read them. Google keeps them under its own privacy policy.",
+  "privacy.sent.text": "Your notes, their folders and the images kept with them, and which notes are private, in a folder of your Drive, so that they are the same on your computers. They are stored as they are, private notes included, and whoever has access to your Google account can read them. Google keeps them under its own privacy policy.",
   "privacy.sent.title": "What goes to your Drive",
   "privacy.short": "Notebook is an app that runs on your computer. The project has no server, no account of its own, no ads and no telemetry: whoever makes Notebook receives nothing from it, and cannot see your notes.",
   "privacy.site.link": "GitHub's privacy statement",

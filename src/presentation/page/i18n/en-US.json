@@ -413,7 +413,7 @@
   "help.sync.outside": "Files put in Drive by other ways",
   "help.sync.outside.detail": "Notebook only sees the files it made, so those added on the Drive website do not come. Add them to the notes folder here instead",
   "help.sync.private": "Private notes",
-  "help.sync.private.detail": "They are sent as any other, readable in Drive, and are not private on another computer until you make them so there",
+  "help.sync.private.detail": "They are sent as any other, readable in Drive, and are private on all your computers. One that is no longer private elsewhere stays private here until its tab closes",
   "help.sync.cloud": "The cloud in the top bar",
   "help.sync.cloud.detail": "Shows only when there is something to send or something is wrong, and its tooltip says what. Struck out, a click on it opens the settings",
   "help.sync.disconnect": "Disconnect",

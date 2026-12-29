@@ -372,7 +372,7 @@ They work as in `csview`:
     of the preview, even when it is showing in a tab.
   - Which notes are private is kept with what Notebook remembers between runs (FR-56). The lock
     follows a note renamed or moved in Notebook, alone or with its folder, goes when the note is
-    deleted or replaced, and is lost when another program renames or moves it.
+    deleted or replaced, and is lost when another program renames or moves it, unless the notes are synced (FR-82).
 - **FR-29** Each tab keeps its own state: undo history, caret, scroll position and zoom.
 
 ## 8. Saving
@@ -665,7 +665,7 @@ and every shortcut of section 10 work the same in both.
 
 ## 14. Planned: sync with Google Drive
 
-**Of this section, FR-82 is not built.** No
+**Of this section, only the sync of the settings (FR-82) is not built.** No
 release has the sync: they are built with no credentials until the rest is done. It had a security
 review. It is what was agreed. Each requirement moves to the section it
 belongs to in the change that makes it true.
@@ -772,10 +772,23 @@ person's own Drive.
     here, which goes to the trash.
   - A private note (FR-70) that is moved or renamed on another computer goes on private here, and so
     does the copy of one that changed on both. One renamed and changed before it was sent does too, when
-    half of its words or more are the same. Whether a note is private is not sent (FR-82).
-- **FR-82** **Private notes and settings**, in a second stage: which notes are private (FR-70), and the
-  settings that an export has (FR-75). Until then, a private note is not private on another computer.
-  Notes are kept in Drive as they are, readable to who has the account.
+    half of its words or more are the same.
+  - The copy of a note that changed on both sides is sent to Drive in the same sync that makes it.
+- **FR-82** **Private notes and settings.**
+  - Which notes are private (FR-70) is the same on every computer. Making a note private, or no longer
+    so, on one does it on the others the next time they sync. The first time that two computers meet, a
+    note private on one of them is private on both.
+  - A private note never comes to a computer before it is known to be private. One that is showing in a
+    tab hides at once when it becomes private on another computer. One that is no longer private there
+    goes on private here while it is in a tab, so that it does not show by itself.
+  - In Drive, the file of a private note has a mark that Drive does not show, and that only Notebook
+    reads. The note itself is kept as it is, readable to who has the account.
+  - When it is not clear which note is which, such as one that each computer renamed in its own way
+    before they synced, what may be the private one is private. A new note with just what a private one
+    had, which is no longer where it was, is taken as that one.
+  - With an account connected, a private note that another program renames or moves goes on private.
+    Without one, it does not (FR-70).
+  - Not built yet: the settings that an export has (FR-75) are to be the same on every computer.
 - **NFR-10** **Credentials.** What gives access to a user's Drive is kept only on their computer, in the
   system's keyring, and never in the repository, a log or an export. The sign-in uses PKCE. The
   libraries for HTTPS and for the keyring need no system package beyond those Notebook already asks for.

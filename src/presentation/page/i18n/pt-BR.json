@@ -413,7 +413,7 @@
   "help.sync.outside": "Arquivos postos no Drive por fora",
   "help.sync.outside.detail": "O Notebook só vê os arquivos que ele mesmo criou, então os que você adiciona pelo site do Drive não vêm. Coloque-os na pasta de notas daqui",
   "help.sync.private": "Notas privadas",
-  "help.sync.private.detail": "São enviadas como as outras, legíveis no Drive, e não ficam privadas em outro computador até você torná-las privadas lá",
+  "help.sync.private.detail": "São enviadas como as outras, legíveis no Drive, e ficam privadas em todos os seus computadores. Uma que deixou de ser privada em outro continua privada aqui até a aba dela fechar",
   "help.sync.cloud": "A nuvem na barra de cima",
   "help.sync.cloud.detail": "Só aparece quando há algo para enviar ou algo errado, e a dica dela diz o quê. Riscada, um clique nela abre os ajustes",
   "help.sync.disconnect": "Desconectar",

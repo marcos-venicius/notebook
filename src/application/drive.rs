@@ -1,6 +1,8 @@
 //! What Notebook asks of Google Drive (FR-77). It only sees the files it made,
 //! as the access it has is `drive.file`.
 
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,6 +22,10 @@ const ROOT: &str = "Notebook";
 
 /// What tells the folder of the notes from any other, whatever its name.
 const MARK: (&str, &str) = ("notebook", "root");
+
+/// What tells that a note is private (FR-82). Drive shows it to no one, nor to
+/// another app.
+const PRIVATE: (&str, &str) = ("private", "yes");
 
 /// Why something could not be done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +49,8 @@ pub struct Listing {
     pub root: Option<String>,
     /// Every file and folder.
     pub files: Vec<Listed>,
+    /// The IDs of the notes that are private.
+    pub private: BTreeSet<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,6 +131,10 @@ impl<W: Web> Drive<'_, W> {
             .iter()
             .filter(|it| it.app_properties[MARK.0] == MARK.1);
         let root = marked.map(|it| it.id.clone()).min();
+        let private = entries
+            .iter()
+            .filter(|it| it.app_properties[PRIVATE.0] == PRIVATE.1);
+        let private = private.map(|it| it.id.clone()).collect();
         let files = entries.into_iter().map(|it| Listed {
             item: if it.mime_type == FOLDER {
                 Item::Folder
@@ -136,6 +148,7 @@ impl<W: Web> Drive<'_, W> {
         Ok(Listing {
             root,
             files: files.collect(),
+            private,
         })
     }
 
@@ -186,8 +199,8 @@ impl<W: Web> Drive<'_, W> {
         Ok(entry.id)
     }
 
-    /// Puts a new file in a folder, and gives its ID; none when the folder is
-    /// in the trash, and so is the file.
+    /// Puts a new file in a folder, already marked when it is `private`, and
+    /// gives its ID; none when the folder is in the trash, and so is the file.
     ///
     /// # Errors
     ///
@@ -197,8 +210,12 @@ impl<W: Web> Drive<'_, W> {
         name: &str,
         parent: &str,
         bytes: &[u8],
+        private: bool,
     ) -> Result<Option<String>, Trouble> {
-        let about = json!({"name": name, "parents": [parent]});
+        let mut about = json!({"name": name, "parents": [parent]});
+        if private {
+            about["appProperties"] = json!({PRIVATE.0: PRIVATE.1});
+        }
         // Between the parts, a line that is in none of them.
         let mut mark = "notebook".to_owned();
         while bytes
@@ -254,6 +271,17 @@ impl<W: Web> Drive<'_, W> {
         self.bytes(&address).map(Some)
     }
 
+    /// Whether the note `id` is marked as private now.
+    ///
+    /// # Errors
+    ///
+    /// When Drive does not say.
+    pub fn is_private(&self, id: &str) -> Result<bool, Trouble> {
+        let address = format!("{FILES}/{id}?fields=appProperties");
+        let entry: Entry = self.ask(Method::Get, &address, None)?;
+        Ok(entry.app_properties[PRIVATE.0] == PRIVATE.1)
+    }
+
     /// What is in the file `id`.
     ///
     /// # Errors
@@ -284,6 +312,18 @@ impl<W: Web> Drive<'_, W> {
             address = format!("{address}&addParents={to}&removeParents={from}");
         }
         self.change(&address, &json!({"name": name})).map(drop)
+    }
+
+    /// Marks the note `id` as private, or takes the mark away.
+    ///
+    /// # Errors
+    ///
+    /// When Drive does not take it.
+    pub fn mark(&self, id: &str, private: bool) -> Result<(), Trouble> {
+        let mark = private.then_some(PRIVATE.1);
+        let address = format!("{FILES}/{id}?fields=id");
+        self.change(&address, &json!({"appProperties": {PRIVATE.0: mark}}))
+            .map(drop)
     }
 
     /// Sends what is at `id`, which was `known`, to the trash of Drive. It
@@ -442,12 +482,12 @@ mod tests {
         let text = b"\r\n--notebook--\r\n--notebook\r\nnotebook-31";
         with(&drive, |it| {
             let root = it.make_root().unwrap();
-            it.create("a.md", &root, text).unwrap();
+            it.create("a.md", &root, text, false).unwrap();
         });
         assert_eq!(drive.files.borrow()[1].bytes, text);
         // The mark does not grow with the file.
         let long = [b'a'; 500];
-        with(&drive, |it| it.create("b.md", "id001", &long)).unwrap();
+        with(&drive, |it| it.create("b.md", "id001", &long, false)).unwrap();
         assert_eq!(drive.files.borrow()[2].bytes, long);
     }
 

@@ -56,7 +56,7 @@ computer.
   Nothing is sent before you say so.
 - **What goes.** Notes, folders and the images kept with them, to a folder named "Notebook" in your Drive,
   which you may rename or move. Other files stay on the computer. Private notes go too, readable
-  there, and are not marked as private on another computer.
+  there, and are private on all your computers.
 - **When.** What you save goes five seconds later. What changed elsewhere comes when Notebook opens or its
   window gets the focus. Without a connection you go on writing, and it goes when it is back.
 - **A note changed elsewhere** is updated by itself or, when it is open in a tab, once you click "Reload".
