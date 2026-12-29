@@ -17,6 +17,13 @@ const read = (path) => bytes(path).toString("utf8");
 const all = (text, pattern) => [...text.matchAll(pattern)];
 
 const page = read("docs/index.html");
+const policy = read("docs/privacy.html");
+/** What the privacy policy leads to, besides the project's own. */
+const POLICIES = [
+  "https://developers.google.com/terms/api-services-user-data-policy",
+  "https://myaccount.google.com/connections",
+  "https://docs.github.com/site-policy/privacy-policies/github-privacy-statement",
+];
 const version = read("Cargo.toml").match(/^version = "([^"]+)"/m)[1];
 
 /** Text as the browser shows it: entities read, white space collapsed. */
@@ -29,21 +36,27 @@ const shown = (text) =>
     .trim()
     .replace(/\s+/g, " ");
 
-/** The page's English for each key; one used twice must hold the same text. */
+/** The English of the pages for each key; one used twice must hold the same text. */
 function pageTexts() {
   const texts = {};
   const keep = (key, text) => {
     assert.ok(!(key in texts) || texts[key] === shown(text), `${key} differs`);
     texts[key] = shown(text);
   };
-  for (const [, key, text] of all(page, /<\w+[^>]*?\sdata-i18n="([^"]+)"[^>]*>([^<]*)</g)) {
+  for (const [, key, text] of all(
+    page + policy,
+    /<\w+[^>]*?\sdata-i18n="([^"]+)"[^>]*>([^<]*)</g,
+  )) {
     keep(key, text);
   }
   for (const [marker, attribute] of [
     ["data-i18n-label", "aria-label"],
     ["data-i18n-alt", "alt"],
   ]) {
-    for (const [tag, key] of all(page, new RegExp(`<[^>]*\\s${marker}="([^"]+)"[^>]*>`, "g"))) {
+    for (const [tag, key] of all(
+      page + policy,
+      new RegExp(`<[^>]*\\s${marker}="([^"]+)"[^>]*>`, "g"),
+    )) {
       keep(key, tag.match(new RegExp(`\\s${attribute}="([^"]*)"`))[1]);
     }
   }
@@ -122,6 +135,7 @@ test("nothing on the site is fetched from elsewhere", () => {
     /src="(https?:)?\/\/|<link(?![^>]*rel="canonical")[^>]*href="(https?:)?\/\/|url\(\s*["']?(https?:)?\/\/|(fetch|import)\(\s*["'`]https?:|from "https?:/;
   for (const file of [
     "index.html",
+    "privacy.html",
     "style.css",
     "dom/site.js",
     "dom/demo.js",
@@ -133,13 +147,14 @@ test("nothing on the site is fetched from elsewhere", () => {
 });
 
 test("the site names only its own address and the repository", () => {
-  for (const file of ["index.html", "robots.txt", "sitemap.xml"]) {
+  for (const file of ["index.html", "privacy.html", "robots.txt", "sitemap.xml"]) {
     const text = read(`docs/${file}`);
     const foreign = all(text, /https?:\/\/[^"\s<]+/g)
       .map(([address]) => address)
       .filter(
         (address) =>
           !address.startsWith(ADDRESS) &&
+          !(file === "privacy.html" && POLICIES.includes(address)) &&
           ![REPOSITORY, "https://schema.org"].includes(address) &&
           !address.startsWith(`${REPOSITORY}/releases/latest/download/`) &&
           !address.startsWith("http://www.sitemaps.org/schemas/"),
@@ -159,7 +174,11 @@ test("the site names only its own address and the repository", () => {
     assert.ok(page.includes(tag), tag);
   }
   assert.ok(read("docs/robots.txt").includes(`Sitemap: ${ADDRESS}sitemap.xml`));
-  assert.ok(read("docs/sitemap.xml").includes(`<loc>${ADDRESS}</loc>`));
+  for (const address of [ADDRESS, `${ADDRESS}privacy.html`]) {
+    assert.ok(read("docs/sitemap.xml").includes(`<loc>${address}</loc>`));
+  }
+  assert.ok(policy.includes(`<link rel="canonical" href="${ADDRESS}privacy.html" />`));
+  assert.ok(page.includes('href="privacy.html"'));
 });
 
 test("the site's pictures are there, as large as it says", () => {

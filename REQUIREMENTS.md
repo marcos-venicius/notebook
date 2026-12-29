@@ -647,6 +647,10 @@ and every shortcut of section 10 work the same in both.
   motion is asked for.
 - **FR-67** Search engines and shared links get a title, a description, structured data, `robots.txt`,
   a sitemap and a picture of the window (`docs/og.png`, 1200 by 630).
+- **FR-90** The site has a privacy policy, `docs/privacy.html`, in both languages, with a link to it at the
+  foot of each page. It says what Notebook keeps and where, what it uses of a Google account and what for,
+  that it follows Google's policy of limited use, and how to stop and to delete what was sent. A change
+  in any of that changes the policy in the same change, and its date.
 
 ## 13. Out of scope
 

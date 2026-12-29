@@ -5,7 +5,9 @@
 // the desktop's palette, everything shown.
 
 import { pickLanguage, pickTheme, THEMES, textOf, tilt } from "../lib/site.js";
-import { restartDemo } from "./demo.js";
+
+// The note that writes itself is on the first page alone.
+const demo = document.getElementById("demo") ? await import("./demo.js") : null;
 
 const THEME_KEY = "notebook.site.theme";
 const LANGUAGE_KEY = "notebook.site.language";
@@ -147,7 +149,7 @@ async function setLanguage(language, remember) {
     node.alt = textOf(texts, key, text);
   }
   root.lang = language;
-  restartDemo();
+  demo?.restartDemo();
   for (const button of document.querySelectorAll("[data-language]")) {
     button.setAttribute("aria-pressed", String(button.dataset.language === language));
   }

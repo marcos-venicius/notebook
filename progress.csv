@@ -93,7 +93,7 @@ M17,bug,"A folder renamed in Drive and then right after in Notebook does not com
 M17,bug,"A folder renamed in Notebook is renamed in Drive at once, not made again there",FR-81,done,de5f686
 M17,feature,Notebook asks whether the account that signed in is the right one before sending anything,"FR-77, NFR-06",done,f0c072f
 M17,docs,"Help and README explain the sync, what it sends, and that files put in Drive by other ways do not come","FR-44, FR-77, NFR-06",done,
-M17,website,"The site has a privacy policy, in both languages","FR-77, FR-90",doing,
+M17,website,"The site has a privacy policy, in both languages","FR-77, FR-90",done,
 M17,website,"The site shows the sync, in place of ""Coming soon""","FR-64, FR-77",to do,
 M17,docs,The picture of the README shows an image and a private note,"FR-70, FR-84",done,
 M18,feature,Sync which notes are private,"FR-70, FR-82",to do,

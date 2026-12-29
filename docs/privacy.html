@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="privacy.meta">Privacy policy — Notebook</title>
+    <meta name="description" content="What Notebook does with your notes and, if you connect one, with your Google account." />
+    <link rel="canonical" href="https://marcos-venicius.github.io/notebook/privacy.html" />
+    <link rel="icon" href="notebook.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <!-- Before the first paint, so that a theme chosen before shows at once.
+         The names are the app's, repeated here because dom/site.js has not
+         arrived yet; one it no longer has leaves the desktop in charge. -->
+    <script>
+      try {
+        const theme = localStorage.getItem("notebook.site.theme");
+        if (theme === "sereno-light" || theme === "sereno-dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {
+        // Storage turned off: the desktop's palette is a fine answer.
+      }
+    </script>
+    <script type="module" src="dom/site.js"></script>
+  </head>
+  <body>
+    <header id="nav">
+      <div class="wrap">
+        <a class="brand" href="./">
+          <img src="notebook.svg" width="26" height="26" alt="" />
+          Notebook
+        </a>
+        <div class="nav-tools">
+          <fieldset class="switch" aria-label="Language" data-i18n-label="nav.language">
+            <button type="button" data-language="en-US" aria-pressed="true">EN</button>
+            <button type="button" data-language="pt-BR" aria-pressed="false">PT</button>
+          </fieldset>
+          <div class="theme-picker">
+            <button
+              id="theme"
+              class="icon-button"
+              type="button"
+              aria-label="Theme"
+              title="Theme"
+              data-i18n-label="nav.theme"
+              aria-haspopup="true"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 3a9 9 0 0 0 0 18z" class="filled" />
+              </svg>
+            </button>
+            <div id="theme-menu" role="menu" aria-labelledby="theme" hidden>
+              <button type="button" role="menuitemradio" value="system" aria-checked="true" data-i18n="theme.system">System</button>
+              <button type="button" role="menuitemradio" value="sereno-light" aria-checked="false" data-i18n="theme.sereno-light">Sereno Light</button>
+              <button type="button" role="menuitemradio" value="sereno-dark" aria-checked="false" data-i18n="theme.sereno-dark">Sereno Dark</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="policy">
+      <h1 data-i18n="privacy.title">Privacy policy</h1>
+      <p class="date" data-i18n="privacy.date">In effect since December 29, 2026.</p>
+      <p data-i18n="privacy.short">Notebook is an app that runs on your computer. The project has no server, no account of its own, no ads and no telemetry: whoever makes Notebook receives nothing from it, and cannot see your notes.</p>
+      <h2 data-i18n="privacy.computer.title">On your computer</h2>
+      <p data-i18n="privacy.computer.text">Your notes are plain files in a folder you choose. Your settings, and how the app was left, are in files of your user. None of it leaves the computer unless you connect a Google account.</p>
+      <p data-i18n="privacy.images.text">When a note has an image of the internet, Notebook gets it from its address, as a browser would, and that site sees your IP address.</p>
+      <h2 data-i18n="privacy.google.title">If you connect a Google account</h2>
+      <p data-i18n="privacy.google.text">Syncing with Google Drive is optional and off until you connect an account. Notebook then talks to Google directly from your computer, with nothing of ours in between, and uses two things of the account:</p>
+      <ul>
+      <li data-i18n="privacy.google.files">The files that Notebook itself makes in your Google Drive. It asks for the narrowest access that allows this (drive.file), and cannot see or change anything else you have there.</li>
+      <li data-i18n="privacy.google.email">Your email address, to ask whether the account is the right one and to show which one is connected.</li>
+      </ul>
+      <h2 data-i18n="privacy.sent.title">What goes to your Drive</h2>
+      <p data-i18n="privacy.sent.text">Your notes, their folders and the images kept with them, in a folder of your Drive, so that they are the same on your computers. They are stored as they are, private notes included, and whoever has access to your Google account can read them. Google keeps them under its own privacy policy.</p>
+      <h2 data-i18n="privacy.kept.title">What Notebook keeps of it</h2>
+      <p data-i18n="privacy.kept.text">All of it on your computer: what lets it into your Drive is in the system's keyring, never in a plain file, and your email and a list of what was synced are in the app's own files.</p>
+      <h2 data-i18n="privacy.use.title">What it is used for</h2>
+      <p data-i18n="privacy.use.text">Only to keep your notes the same on your computers. Nothing that comes from Google is sold, shared with anyone, used for ads, or used to train artificial intelligence, and no person reads it.</p>
+      <p data-i18n="privacy.use.limited">Notebook's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+      <p><a href="https://developers.google.com/terms/api-services-user-data-policy" data-i18n="privacy.use.link">Google API Services User Data Policy</a></p>
+      <h2 data-i18n="privacy.stop.title">How to stop, and how to delete it</h2>
+      <ul>
+      <li data-i18n="privacy.stop.disconnect">Disconnect in Notebook's settings: it forgets the sign-in on that computer. Your notes stay on it and in Drive.</li>
+      <li data-i18n="privacy.stop.revoke">Take away Notebook's access to the account on every computer, on Google's page of connected apps.</li>
+      <li data-i18n="privacy.stop.delete">Delete the folder of the notes in your Drive, and empty the trash there, to delete what was sent. Disconnect every computer first, or they send the notes again.</li>
+      </ul>
+      <p><a href="https://myaccount.google.com/connections" data-i18n="privacy.stop.link">Apps connected to your Google account</a></p>
+      <h2 data-i18n="privacy.site.title">This website</h2>
+      <p data-i18n="privacy.site.text">It has no cookies and no analytics. The language and the theme you choose are kept in your browser. GitHub, which hosts the site and the downloads, may record IP addresses, as its own privacy statement says.</p>
+      <p><a href="https://docs.github.com/site-policy/privacy-policies/github-privacy-statement" data-i18n="privacy.site.link">GitHub's privacy statement</a></p>
+      <h2 data-i18n="privacy.changes.title">Changes and questions</h2>
+      <p data-i18n="privacy.changes.text">Notebook is open source, so all of this can be checked in its code. When this policy changes, the date at the top changes too, and the older texts stay in the history of the repository. To ask something, open an issue there; it is public, so leave personal data out of it.</p>
+      <p><a href="https://github.com/marcos-venicius/notebook" data-i18n="privacy.changes.link">The repository, on GitHub</a></p>
+    </main>
+    <footer id="footer">
+      <div class="wrap">
+        <span class="brand small"><img src="notebook.svg" width="18" height="18" alt="" /> Notebook</span>
+        <a href="privacy.html" data-i18n="footer.privacy">Privacy policy</a>
+        <span data-i18n="footer.fonts">Set in Inter, Literata and JetBrains Mono. Nothing on this page is fetched from elsewhere.</span>
+      </div>
+    </footer>
+  </body>
+</html>
