@@ -7,8 +7,8 @@ no switch between an editor and a preview. Linux only for now.
 The application is called **Notebook** and the binary **`notebook`**. It belongs to the same
 family as `mark` and `csview`.
 
-What is agreed but not built yet is in sections 14 and 15. What is still to be decided is in
-section 15.
+What is agreed but not built yet is said where it belongs: now, only the sync of the settings
+(FR-82). What is still to be decided is in section 15.
 
 ---
 
@@ -636,8 +636,8 @@ and every shortcut of section 10 work the same in both.
   with invented notes, its main shortcuts, how it works and how to install it, with the version and
   the size of the release binary at the top. It is plain files with no build step, whole without
   JavaScript, and fetches nothing from elsewhere. The modes of Helix are one of the features, said
-  to be optional. The sync with Google Drive (section 14) has a section of its own, marked "Coming soon"
-  until it is built, which says only what was agreed. The bar and the top of the page lead to it.
+  to be optional. The sync with Google Drive (section 14) has a section of its own, which the bar and the
+  top of the page lead to.
 - **FR-65** At the top, Notebook's window writes a note by itself, once, when it comes into view: the
   marks turn into a heading, bold, italic, a link and tasks as they are typed, and `/table` makes a
   table. A button skips to the end, and then writes it again. For who asks for less motion, the note
@@ -664,12 +664,10 @@ and every shortcut of section 10 work the same in both.
 - Collaboration, accounts of our own, and sync with anything but Google Drive (section 14)
 - Formulas as formatted content (FR-12 keeps them intact)
 
-## 14. Planned: sync with Google Drive
+## 14. Sync with Google Drive
 
-**Of this section, only the sync of the settings (FR-82) is not built.** No
-release has the sync: they are built with no credentials until the rest is done. It had a security
-review. It is what was agreed. Each requirement moves to the section it
-belongs to in the change that makes it true.
+**Of this section, only the sync of the settings (FR-82) is not built.** The rest had a security review
+before any release had it.
 
 It is made for one person who uses Notebook on more than one computer, one at a time. It costs
 nothing to them or to the project, and has no server of ours: the notes go from the computer to the
@@ -680,7 +678,7 @@ person's own Drive.
   the files that it creates or that the user opens with it (the scope `drive.file`), never to the
   whole Drive. Disconnecting stops the sync and leaves the notes where they are, here and in Drive.
   - So a file that the user puts in the folder of Drive by another way, such as Drive's website, is not
-    seen and does not come here. The settings say so while an account is connected, and the help will.
+    seen and does not come here. The settings say so while an account is connected, and so does the help.
     A note that Notebook sent and that is changed there does come.
   - The browser comes back to a port of this computer, open only during the sign-in, which only the
     answer to that sign-in gets through. The user has ten minutes, and can give up in the settings.

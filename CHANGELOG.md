@@ -15,6 +15,13 @@ Work is recorded under `## Unreleased` as it lands. A release renames that headi
 
 ## Unreleased
 
+- Sync with Google Drive: connect an account in the settings, and your notes, their folders and their
+  images are the same on all your computers. It is optional and costs nothing, and the notes go straight
+  to a folder of your own Drive.
+- A note changed on two computers is kept twice, and one changed on another while it is open here
+  offers to reload.
+- With an account connected, which notes are private is the same on all your computers. They are readable
+  in Drive, as any other.
 - A right click on a tab closes it, the others, those to its right or to its left, or all of them. The
   menu only had whether its note is private.
 - `Tab`, and a change to a numbered list, no longer leave behind what is inside an item. It happened now

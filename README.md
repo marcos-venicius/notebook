@@ -7,8 +7,8 @@ preview to switch to and no source to go back to. Notes are plain `.md` files, i
 choose, and Notebook only saves when you ask.
 
 One small Rust binary for Linux. It draws with the system's own webview: no browser bundled, no account
-and no telemetry. The only thing it gets from the network is an image of the internet that you put in
-a note.
+needed and no telemetry. It uses the network only for an image of the internet that you put in a note and,
+if you connect an account, to sync your notes with your own Google Drive.
 
 See it at <https://marcos-venicius.github.io/notebook/>.
 
@@ -36,6 +36,8 @@ See it at <https://marcos-venicius.github.io/notebook/>.
   width of the window.
 - **Helix keys**, off until you turn them on in the settings: NORMAL, INSERT and SELECT modes, with a short
   list of motions.
+- **Sync with Google Drive**, off until you connect an account: the same notes on all your computers
+  ([more below](#sync-with-google-drive)).
 - **Export and import.** One zip file takes your notes, their folders and your settings to another
   machine. What differs there is asked about, file by file.
 - **It opens as you left it**: the tabs, where you were in each note, the manager and the window.
@@ -45,8 +47,6 @@ See it at <https://marcos-venicius.github.io/notebook/>.
   or Brazilian Portuguese.
 
 ## Sync with Google Drive
-
-**Not in a release yet.** It is built, and comes in the next one.
 
 Connect a Google account in the settings, and your notes are the same on all your computers. It is
 optional, costs nothing, and there is no server of ours: Notebook talks to Google straight from your

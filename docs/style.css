@@ -201,11 +201,6 @@ pre {
   text-decoration: none;
 }
 
-.nav-links .soon-link {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .nav-links a:hover {
   color: var(--accent);
 }
@@ -368,8 +363,8 @@ svg .filled {
   color: var(--accent);
 }
 
-/* Takes to what is planned, for who would not get there by scrolling. */
-.soon-call {
+/* Takes to the sync, for who would not get there by scrolling. */
+.sync-call {
   align-items: center;
   margin-left: 8px;
   border-color: color-mix(in srgb, var(--accent) 55%, var(--edge));
@@ -377,12 +372,12 @@ svg .filled {
   text-decoration: none;
 }
 
-.soon-call:hover {
+.sync-call:hover {
   border-color: var(--accent);
   background: var(--selection);
 }
 
-.soon-call svg {
+.sync-call svg {
   width: 14px;
   height: 14px;
 }
@@ -883,7 +878,7 @@ section h2 {
 
 #light,
 #features,
-#soon,
+#sync,
 #screens,
 #shortcuts,
 #how {
@@ -1040,16 +1035,9 @@ section h2 {
   color: var(--accent);
 }
 
-/* What is planned (FR-64): the same note on two computers, joined by a line
+/* The sync (FR-64): the same note on two computers, joined by a line
    that goes through the person's Drive. */
-.soon-tag {
-  margin: 0 0 10px;
-  color: var(--accent);
-  font: 600 13px var(--mono);
-  text-align: center;
-}
-
-#soon .lead {
+#sync .lead {
   max-width: 640px;
   margin-inline: auto;
 }
@@ -1075,7 +1063,7 @@ section h2 {
 }
 
 /* The line just written, there on both. */
-.soon-new {
+.sync-new {
   padding: 2px 4px;
   margin: -2px -4px;
   border-radius: 4px;
@@ -1343,7 +1331,7 @@ kbd {
     margin-bottom: 12px;
   }
 
-  .soon-call {
+  .sync-call {
     margin-left: 0;
   }
 }
