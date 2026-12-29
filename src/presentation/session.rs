@@ -112,6 +112,9 @@ pub struct Session<S, C, M, A> {
     restored: bool,
     sync: Sync,
     outgoing: Outgoing,
+    /// What waits for Drive to be looked at: whether it is to clean images, or
+    /// only to find them (FR-80).
+    cleaning: Option<bool>,
 }
 
 /// What is still to go to Drive.
@@ -161,6 +164,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             restored: false,
             sync: Sync::Absent,
             outgoing: Outgoing::default(),
+            cleaning: None,
         }
     }
 
@@ -518,18 +522,24 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
                     None => Vec::new(),
                 }
             }
+            Message::LookFirst { clean } => self.look_first(clean),
+            Message::CancelLook => {
+                self.cleaning = None;
+                Vec::new()
+            }
             Message::FindUnused { texts } => {
-                let found = self.desk.unused_images(&texts);
+                let found = self.desk.unused_images(&texts, self.has_account());
                 vec![Effect::Tell(match found {
                     Ok(unused) => Reply::Unused {
                         count: unused.names.len(),
                         size: unused.size,
+                        recent: unused.recent,
                     },
                     Err(why) => not_cleaned(why),
                 })]
             }
             Message::CleanUnused { texts } => {
-                let cleaned = self.desk.clean_images(&texts);
+                let cleaned = self.desk.clean_images(&texts, self.has_account());
                 vec![Effect::Tell(match cleaned {
                     Ok(count) => Reply::Cleaned { count },
                     Err(why) => not_cleaned(why),
@@ -590,6 +600,34 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         vec![self.told_sync(problem, reason)]
     }
 
+    /// Whether the notes are in Drive too, even while it cannot be reached.
+    fn has_account(&self) -> bool {
+        self.sync != Sync::Absent && self.state.account.is_some()
+    }
+
+    /// Has Drive looked at before images are cleaned, when the notes are there.
+    fn look_first(&mut self, clean: bool) -> Vec<Effect> {
+        if !self.has_account() {
+            return vec![Effect::Tell(Reply::Looked { clean })];
+        }
+        self.cleaning = Some(clean);
+        match self.order_sync(false) {
+            Some(order) => vec![Effect::Tell(Reply::Looking), order],
+            None => self.not_looked(None).into_iter().collect(),
+        }
+    }
+
+    /// Images are not cleaned, if they were about to be, for the note at `path`
+    /// changed in Drive or, with none, that could not be looked at.
+    fn not_looked(&mut self, path: Option<String>) -> Option<Effect> {
+        self.cleaning.take()?;
+        Some(Effect::Tell(Reply::NotCleaned {
+            note: path,
+            reason: None,
+            drive: true,
+        }))
+    }
+
     /// There is no way to Drive any more.
     fn part(&mut self) -> Vec<Effect> {
         self.sync = Sync::Out;
@@ -597,6 +635,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
         self.desk.part();
         let mut effects = vec![self.told_sync(None, None), self.tabs()];
         effects.extend(self.look_at_all());
+        effects.extend(self.not_looked(None));
         effects
     }
 
@@ -628,6 +667,12 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             effects.extend(self.refresh());
             // The copy of what was here is still to be sent.
             effects.extend(self.order_sync(true));
+        }
+        // What an open note has in Drive is not known here.
+        if let Some(path) = waiting.into_iter().next() {
+            effects.extend(self.not_looked(Some(path)));
+        } else if let Some(clean) = self.cleaning.take() {
+            effects.push(Effect::Tell(Reply::Looked { clean }));
         }
         effects
     }
@@ -676,7 +721,7 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
     }
 
     /// Says what keeps the notes here and in Drive from being the same.
-    fn stand(&self, standing: Standing) -> Vec<Effect> {
+    fn stand(&mut self, standing: Standing) -> Vec<Effect> {
         // One disconnected meanwhile has nothing to say.
         if !matches!(self.sync, Sync::In { .. }) {
             return Vec::new();
@@ -688,7 +733,11 @@ impl<S: NoteStore, C: Store<Settings>, M: Store<State>, A: Archive> Session<S, C
             Standing::Stopped(Trouble::Failed(reason)) => ("stopped", Some(reason)),
             Standing::Stopped(Trouble::Busy | Trouble::SignedOut) => ("busy", None),
         };
-        vec![Effect::Tell(Reply::Standing { state, reason })]
+        let mut effects = vec![Effect::Tell(Reply::Standing { state, reason })];
+        if state != "sending" {
+            effects.extend(self.not_looked(None));
+        }
+        effects
     }
 
     fn told_sync(&self, problem: Option<&'static str>, reason: Option<String>) -> Effect {
@@ -1147,7 +1196,11 @@ fn not_cleaned(why: NotCleaned) -> Reply {
         NotCleaned::Unread(path) => (Some(path), None),
         NotCleaned::Failed(error) => (None, Some(error.to_string())),
     };
-    Reply::NotCleaned { note, reason }
+    Reply::NotCleaned {
+        note,
+        reason,
+        drive: false,
+    }
 }
 
 fn refused(refusal: Refusal) -> Effect {
@@ -2601,7 +2654,11 @@ mod tests {
             session.receive(Message::FindUnused {
                 texts: texts.clone()
             }),
-            tell(Reply::Unused { count: 1, size: 6 })
+            tell(Reply::Unused {
+                count: 1,
+                size: 6,
+                recent: 0
+            })
         );
         store.refuse(true);
         let refused = session.receive(Message::CleanUnused {
@@ -2611,7 +2668,8 @@ mod tests {
             &refused[..],
             [Effect::Tell(Reply::NotCleaned {
                 note: None,
-                reason: Some(_)
+                reason: Some(_),
+                drive: false,
             })]
         ));
         store.put("/notes/a.md", b"");
@@ -2621,7 +2679,8 @@ mod tests {
             }),
             tell(Reply::NotCleaned {
                 note: Some("a.md".to_owned()),
-                reason: None
+                reason: None,
+                drive: false,
             })
         );
         store.refuse(false);
@@ -2826,6 +2885,84 @@ mod tests {
         let effects = session.hear(synced(&[], None));
         assert_eq!(effects[1], alone(false, Some("changed")));
         assert!(effects.contains(&Effect::Tell(Reply::NotText { id: 1 })));
+    }
+
+    #[test]
+    fn drive_is_looked_at_before_images_are_cleaned() {
+        let looked = |clean| Effect::Tell(Reply::Looked { clean });
+        let refused = |note: Option<&str>| {
+            Effect::Tell(Reply::NotCleaned {
+                note: note.map(str::to_owned),
+                reason: None,
+                drive: true,
+            })
+        };
+        let look = |clean| Message::LookFirst { clean };
+        // With no account, what is here is all there is.
+        let store = Memory::default();
+        assert_eq!(session(&store).receive(look(true)), [looked(true)]);
+        assert_eq!(syncing(&store, None).receive(look(false)), [looked(false)]);
+        let mut session = on(&store);
+        let looking = [Effect::Tell(Reply::Looking), sync_now(&[])];
+        for clean in [false, true] {
+            assert_eq!(session.receive(look(clean)), looking);
+            // Sending is on the way to it.
+            session.hear(News::Notes(Standing::Sending));
+            let effects = session.hear(synced(&[], None));
+            assert_eq!(effects.last(), Some(&looked(clean)));
+            // Told once.
+            let effects = session.hear(synced(&[], None));
+            assert!(!effects.contains(&looked(clean)), "{effects:?}");
+        }
+        session.receive(look(true));
+        session.receive(Message::CancelLook);
+        let effects = session.hear(synced(&[], None));
+        assert!(!effects.contains(&looked(true)), "{effects:?}");
+        // What an open note has in Drive is not known.
+        session.receive(look(true));
+        let effects = session.hear(synced(&["a.md", "b.md"], None));
+        assert_eq!(effects.last(), Some(&refused(Some("a.md"))));
+        assert!(!effects.contains(&looked(true)));
+        // Nor is anything when it cannot be reached, or all did not come.
+        let offline = Standing::Stopped(Trouble::Offline(String::new()));
+        for news in [News::Notes(offline), synced(&[], Some("why"))] {
+            session.receive(look(true));
+            let effects = session.hear(news);
+            let count = effects.iter().filter(|it| **it == refused(None)).count();
+            assert_eq!(count, 1, "{effects:?}");
+            assert!(!effects.contains(&looked(true)));
+        }
+        session.receive(look(true));
+        let effects = session.hear(News::Access(false));
+        assert_eq!(effects.last(), Some(&refused(None)));
+        // The account is there, and the sign-in is not.
+        assert_eq!(session.receive(look(true)), [refused(None)]);
+    }
+
+    #[test]
+    fn images_of_the_last_week_stay_while_there_is_an_account() {
+        let store = Memory::default();
+        store.put("/notes/.images/20261228T143205Z-3fa94c1b.gif", GIF);
+        let find = || Message::FindUnused { texts: Vec::new() };
+        let clean = || Message::CleanUnused { texts: Vec::new() };
+        let found = |count, size, recent| {
+            let reply = Reply::Unused {
+                count,
+                size,
+                recent,
+            };
+            [Effect::Tell(reply)]
+        };
+        let mut session = on(&store);
+        assert_eq!(session.receive(find()), found(0, 0, 1));
+        let effects = session.receive(clean());
+        assert_eq!(effects[0], Effect::Tell(Reply::Cleaned { count: 0 }));
+        session.receive(Message::Disconnect);
+        assert_eq!(session.receive(find()), found(1, 6, 0));
+        assert_eq!(
+            session.receive(clean()),
+            [Effect::Tell(Reply::Cleaned { count: 1 })]
+        );
     }
 
     #[test]

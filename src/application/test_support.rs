@@ -142,6 +142,10 @@ impl NoteStore for &Memory {
         (time, format!("{code:08x}"))
     }
 
+    fn week_ago(&self) -> String {
+        "20261221T143203Z".to_owned()
+    }
+
     fn create_folder(&self, path: &Path) -> io::Result<()> {
         self.check()?;
         self.folders.borrow_mut().insert(path.to_owned());

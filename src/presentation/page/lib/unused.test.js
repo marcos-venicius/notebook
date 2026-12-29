@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleaned, sizeOf, unusedQuestion } from "./unused.js";
+import { cleaned, looking, sizeOf, unusedQuestion } from "./unused.js";
 
 /** A translator that shows the key and what goes in it. */
 const t = (key, values) => (values ? `${key} ${JSON.stringify(values)}` : key);
@@ -16,12 +16,12 @@ test("sizes are in the units of files", () => {
 });
 
 test("cleaning is asked about, when there is something to clean", () => {
-  assert.deepEqual(unusedQuestion(t, { count: 0, size: 0 }, "en-US"), {
+  assert.deepEqual(unusedQuestion(t, { count: 0, size: 0, recent: 0 }, "en-US"), {
     title: "clean.title",
     text: "clean.none",
     buttons: ok,
   });
-  assert.deepEqual(unusedQuestion(t, { count: 1, size: 2000 }, "en-US"), {
+  assert.deepEqual(unusedQuestion(t, { count: 1, size: 2000, recent: 0 }, "en-US"), {
     title: "clean.title",
     text: 'clean.one {"count":1,"size":"2 kB"}',
     buttons: [
@@ -29,8 +29,27 @@ test("cleaning is asked about, when there is something to clean", () => {
       { label: "clean.clean", action: "clean", primary: true },
     ],
   });
-  const many = unusedQuestion(t, { count: 2, size: 0 }, "en-US");
+  const many = unusedQuestion(t, { count: 2, size: 0, recent: 0 }, "en-US");
   assert.equal(many.text, 'clean.many {"count":2,"size":"0 byte"}');
+});
+
+test("the images that stay for now are told of", () => {
+  const none = unusedQuestion(t, { count: 0, size: 0, recent: 1 }, "en-US");
+  assert.deepEqual(none, {
+    title: "clean.title",
+    text: 'clean.recent_one {"count":1}',
+    buttons: ok,
+  });
+  const { text } = unusedQuestion(t, { count: 1, size: 0, recent: 2 }, "en-US");
+  assert.equal(text, 'clean.one {"count":1,"size":"0 byte"} clean.recent_many {"count":2}');
+});
+
+test("looking at Drive can be given up", () => {
+  assert.deepEqual(looking(t), {
+    title: "clean.title",
+    text: "clean.looking",
+    buttons: [{ label: "close.cancel", action: null, primary: true }],
+  });
 });
 
 test("how the cleaning went", () => {
@@ -51,5 +70,11 @@ test("how the cleaning went", () => {
   assert.deepEqual(said({ type: "not_cleaned", note: null, reason: "no" }), [
     "not_cleaned.title",
     'not_cleaned.failed {"reason":"no"}',
+  ]);
+  const drive = { type: "not_cleaned", reason: null, drive: true };
+  assert.deepEqual(said({ ...drive, note: null }), ["not_cleaned.title", "not_cleaned.drive"]);
+  assert.deepEqual(said({ ...drive, note: "a.md" }), [
+    "not_cleaned.title",
+    'not_cleaned.elsewhere {"note":"a.md"}',
   ]);
 });

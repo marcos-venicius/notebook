@@ -661,7 +661,7 @@ and every shortcut of section 10 work the same in both.
 
 ## 14. Planned: sync with Google Drive
 
-**Of this section, the cleaning of images in Drive (FR-80) and FR-82 are not built.** No
+**Of this section, FR-82 is not built.** No
 release has the sync: they are built with no credentials until the rest is done, and it has had a
 security review. It is what was agreed. Each requirement moves to the section it
 belongs to in the change that makes it true.
@@ -736,6 +736,12 @@ person's own Drive.
   - Cleaning unused images (FR-88) first gets what changed in Drive, since a note of another computer
     may have one of them, and does nothing without a connection. Those cleaned go to the trash of
     Drive too.
+    - It looks at Drive both before saying how many there are and before cleaning them. A dialog says so
+      meanwhile, and can be canceled.
+    - Nothing is cleaned either when something could not be synced, or when a note in a tab waits to be
+      reloaded (FR-79): what it has in Drive is not known. A dialog says which.
+    - While an account is connected, an image that came in less than seven days ago, by the date in its
+      name, stays: a note not saved yet on another computer may have it. The dialog says how many.
 - **FR-81** **Folders, names and deleted notes.** New folders, and notes and folders renamed or moved,
   are the same on every computer. A note deleted on another computer goes to the system's trash
   here, unless it has something that was not sent, and then it stays. One deleted here goes to the

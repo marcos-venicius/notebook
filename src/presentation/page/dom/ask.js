@@ -31,6 +31,8 @@ export class Ask extends Modal {
       }),
     );
     this.show();
+    // One question may take the place of another, and its buttons with it.
+    this.initial().focus();
   }
 
   choose(action) {

@@ -9,7 +9,7 @@ import { lockStep, revealStep, Uses } from "../lib/private.js";
 import { actionOf, keysOf } from "../lib/shortcuts.js";
 import { cloudView } from "../lib/sync.js";
 import { outcome } from "../lib/transfer.js";
-import { cleaned, unusedQuestion } from "../lib/unused.js";
+import { cleaned, looking, unusedQuestion } from "../lib/unused.js";
 import { wordsIn } from "../lib/words.js";
 import { percentOf, wheelSteps } from "../lib/zoom.js";
 import { Ask } from "./ask.js";
@@ -199,9 +199,7 @@ const welcome = new Welcome(t, {
 
 /** What every tab has, unsaved changes included. */
 const textsOfTabs = () => tabs.map(({ id }) => editor.textOf(id));
-const settings = new SettingsScreen(t, send, () =>
-  send({ type: "find_unused", texts: textsOfTabs() }),
-);
+const settings = new SettingsScreen(t, send, () => send({ type: "look_first", clean: false }));
 const help = new HelpScreen(t, shortcuts);
 
 /** The dialogs that open over the app, but for the question about closing. */
@@ -387,10 +385,14 @@ const replies = {
   not_brought({ id, reason }) {
     fail(id, reason === null ? t("bar.not_image") : t("bar.not_brought", { reason }));
   },
-  unused({ count, size }) {
-    ask.ask(unusedQuestion(t, { count, size }, document.documentElement.lang), (action) => {
+  looking: () => ask.ask(looking(t), () => send({ type: "cancel_look" })),
+  // The texts are those of now, whatever was typed meanwhile.
+  looked: ({ clean }) =>
+    send({ type: clean ? "clean_unused" : "find_unused", texts: textsOfTabs() }),
+  unused({ count, size, recent }) {
+    ask.ask(unusedQuestion(t, { count, size, recent }, document.documentElement.lang), (action) => {
       if (action) {
-        send({ type: "clean_unused", texts: textsOfTabs() });
+        send({ type: "look_first", clean: true });
       }
     });
   },

@@ -177,6 +177,14 @@ pub enum Message {
         /// Where in the note it is.
         at: usize,
     },
+    /// Get what is in Drive before looking for the images that no note has, or
+    /// before cleaning them: a note of another computer may have one (FR-80).
+    LookFirst {
+        /// Whether it is to clean them.
+        clean: bool,
+    },
+    /// Do not wait for Drive to clean images any more.
+    CancelLook,
     /// Look for the images that no note has (FR-88).
     FindUnused {
         /// The texts of the tabs.
@@ -398,12 +406,21 @@ pub enum Reply {
         /// Why, or none when it is no image.
         reason: Option<String>,
     },
+    /// Drive is being looked at before images are cleaned (FR-80).
+    Looking,
+    /// It was, and the page may go on.
+    Looked {
+        /// Whether it is to clean them.
+        clean: bool,
+    },
     /// What there is to clean (FR-88).
     Unused {
         /// How many images no note has.
         count: usize,
         /// How many bytes they take.
         size: usize,
+        /// How many more stay for now, for having come in the last week.
+        recent: usize,
     },
     /// Images went to the trash.
     Cleaned {
@@ -416,6 +433,9 @@ pub enum Reply {
         note: Option<String>,
         /// What the disk said, when that is why.
         reason: Option<String>,
+        /// Whether it is for what is in Drive: the note changed there, or, with
+        /// none, there is no telling what did.
+        drive: bool,
     },
     /// A note was opened in a tab, with this text.
     Opened {

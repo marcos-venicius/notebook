@@ -57,12 +57,15 @@ impl NoteStore for NoteFiles {
     }
 
     fn mark(&self, bytes: &[u8]) -> (String, String) {
-        let time = DateTime::now_utc().and_then(|now| now.format("%Y%m%dT%H%M%SZ"));
         let code = digest(ChecksumType::Sha256, bytes)
             .chars()
             .take(8)
             .collect();
-        (time.map(String::from).unwrap_or_default(), code)
+        (time_before(0), code)
+    }
+
+    fn week_ago(&self) -> String {
+        time_before(7)
     }
 
     fn create_folder(&self, path: &Path) -> io::Result<()> {
@@ -84,6 +87,13 @@ impl NoteStore for NoteFiles {
 #[must_use]
 pub fn sum(bytes: &[u8]) -> String {
     digest(ChecksumType::Md5, bytes)
+}
+
+/// The time in UTC so many `days` ago, as the names of images have it.
+fn time_before(days: i32) -> String {
+    let then = DateTime::now_utc().and_then(|now| now.add_days(-days));
+    let time = then.and_then(|then| then.format("%Y%m%dT%H%M%SZ"));
+    time.map(String::from).unwrap_or_default()
 }
 
 fn digest(kind: ChecksumType, bytes: &[u8]) -> String {
@@ -141,6 +151,19 @@ mod tests {
         assert_eq!(crate::domain::images::code_of(&name), Some(code.as_str()));
         let year = &time[..4];
         assert!(("2026".."2200").contains(&year), "{time}");
+    }
+
+    #[test]
+    fn a_week_ago_is_seven_days_before_now() {
+        let read = |time: &str| {
+            let zone = gio::glib::TimeZone::utc();
+            DateTime::from_iso8601(time, Some(&zone)).unwrap()
+        };
+        let before = NoteFiles.week_ago();
+        let now = read(&NoteFiles.mark(b"").0);
+        let passed = now.difference(&read(&before)).as_seconds();
+        let week = 7 * 24 * 60 * 60;
+        assert!((week..week + 60).contains(&passed), "{before}");
     }
 
     #[test]

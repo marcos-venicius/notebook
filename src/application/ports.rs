@@ -68,6 +68,9 @@ pub trait NoteStore {
     /// eight hexadecimal digits, the same on every computer.
     fn mark(&self, bytes: &[u8]) -> (String, String);
 
+    /// The time a week ago, as [`NoteStore::mark`] says it.
+    fn week_ago(&self) -> String;
+
     /// Makes a folder at `path`, and those it is in.
     ///
     /// # Errors

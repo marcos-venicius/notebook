@@ -31,6 +31,8 @@ pub struct Unused {
     pub names: Vec<String>,
     /// How many bytes they take.
     pub size: usize,
+    /// How many more there are that came in less than a week ago, and stay.
+    pub recent: usize,
 }
 
 /// Why no image was cleaned.
@@ -96,21 +98,34 @@ impl<S: NoteStore> Desk<S> {
     }
 
     /// The images whose name is in no note of the notes folder, nor in
-    /// `texts`, those of the tabs.
+    /// `texts`, those of the tabs. When the notes are `synced`, those of the
+    /// last week stay: a note that has one may not be saved yet on another
+    /// computer.
     ///
     /// # Errors
     ///
     /// When a note cannot be read.
-    pub fn unused_images(&self, texts: &[String]) -> Result<Unused, NotCleaned> {
+    pub fn unused_images(&self, texts: &[String], synced: bool) -> Result<Unused, NotCleaned> {
         let folder = self.folder.join(FOLDER);
         let there = self.store.list(&folder).unwrap_or_default();
         let mut names: Vec<String> = there.into_iter().map(|listed| listed.name).collect();
         names.retain(|name| code_of(name).is_some());
         names.retain(|name| !texts.iter().any(|text| text.contains(name)));
         self.drop_used(&self.folder, &mut Vec::new(), &mut names)?;
+        let found = names.len();
+        if synced {
+            // They start with when they came in.
+            let week_ago = self.store.week_ago();
+            names.retain(|name| name.split('-').next() < Some(&week_ago));
+        }
+        let recent = found - names.len();
         let sizes = names.iter().map(|name| self.store.read(&folder.join(name)));
         let size = sizes.flatten().map(|bytes| bytes.len()).sum();
-        Ok(Unused { names, size })
+        Ok(Unused {
+            names,
+            size,
+            recent,
+        })
     }
 
     /// Sends [`Desk::unused_images`] to the trash, and says how many went.
@@ -118,8 +133,8 @@ impl<S: NoteStore> Desk<S> {
     /// # Errors
     ///
     /// As it, and when the disk refuses it; those before then stay there.
-    pub fn clean_images(&self, texts: &[String]) -> Result<usize, NotCleaned> {
-        let unused = self.unused_images(texts)?;
+    pub fn clean_images(&self, texts: &[String], synced: bool) -> Result<usize, NotCleaned> {
+        let unused = self.unused_images(texts, synced)?;
         for name in &unused.names {
             let place = self.folder.join(FOLDER).join(name);
             self.store.trash(&place).map_err(NotCleaned::Failed)?;
@@ -233,7 +248,7 @@ mod tests {
     fn only_images_that_no_note_has_are_cleaned() {
         let store = Memory::default();
         let desk = desk(&store);
-        assert_eq!(desk.unused_images(&[]).unwrap(), Unused::default());
+        assert_eq!(desk.unused_images(&[], true).unwrap(), Unused::default());
         let name = |n: u8| format!("20261228T14320{n}Z-3fa94c1b.png");
         for n in 0..6 {
             store.put(&at(&name(n)), &[0; 10]);
@@ -247,11 +262,39 @@ mod tests {
         store.link("/n/b/loop", "/n");
         let texts = [format!("![](notebook://{})", name(4))];
         let names = vec![name(3), name(5)];
-        let unused = desk.unused_images(&texts).unwrap();
-        assert_eq!(unused, Unused { names, size: 20 });
+        let unused = desk.unused_images(&texts, false).unwrap();
+        assert_eq!(
+            unused,
+            Unused {
+                names,
+                size: 20,
+                recent: 0
+            }
+        );
         assert_eq!(store.trashed(), [""; 0], "looking changes nothing");
-        assert_eq!(desk.clean_images(&texts).unwrap(), 2);
+        assert_eq!(desk.clean_images(&texts, false).unwrap(), 2);
         assert_eq!(store.trashed(), [at(&name(3)), at(&name(5))]);
+    }
+
+    #[test]
+    fn synced_images_of_the_last_week_stay() {
+        let store = Memory::default();
+        let desk = desk(&store);
+        let name = |n: u8| format!("20261221T14320{n}Z-3fa94c1b.png");
+        for n in 1..=4 {
+            store.put(&at(&name(n)), &[0; 10]);
+        }
+        store.put("/n/a.md", name(4).as_bytes());
+        // Those of a week ago to the second are of the last week still.
+        let expected = Unused {
+            names: vec![name(1), name(2)],
+            size: 20,
+            recent: 1,
+        };
+        assert_eq!(desk.unused_images(&[], true).unwrap(), expected);
+        assert_eq!(desk.clean_images(&[], true).unwrap(), 2);
+        assert_eq!(store.trashed(), [at(&name(1)), at(&name(2))]);
+        assert_eq!(desk.clean_images(&[], false).unwrap(), 1);
     }
 
     #[test]
@@ -261,10 +304,10 @@ mod tests {
         store.put(&at("20261228T143205Z-3fa94c1b.png"), b"");
         store.put("/n/b/c.md", b"");
         store.refuse(true);
-        let refused = desk.clean_images(&[]);
+        let refused = desk.clean_images(&[], false);
         assert!(matches!(refused, Err(NotCleaned::Unread(path)) if path == "b/c.md"));
         assert_eq!(store.trashed(), [""; 0]);
-        let refused = Desk::new(&store, "/none".into(), String::new()).clean_images(&[]);
+        let refused = Desk::new(&store, "/none".into(), String::new()).clean_images(&[], false);
         assert!(matches!(refused, Ok(0)));
     }
 }
