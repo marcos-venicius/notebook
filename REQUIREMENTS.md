@@ -59,6 +59,7 @@ section 15.
   - It has a package for Linux on x86_64, with its checksum, and `install.sh` and `uninstall.sh`. The
     package has the binary, the `.desktop` file, the icon and the licenses.
   - The binary is built by the workflow in Ubuntu 22.04, so that it runs there and in anything newer.
+  - It has the sync (NFR-10). Without the credentials for that, the workflow fails and publishes nothing.
 
 ## 3. The editor
 

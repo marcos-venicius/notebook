@@ -95,6 +95,7 @@ M17,feature,Notebook asks whether the account that signed in is the right one be
 M17,docs,"Help and README explain the sync, what it sends, and that files put in Drive by other ways do not come","FR-44, FR-77, NFR-06",done,a0197e7
 M17,website,"The site has a privacy policy, in both languages","FR-77, FR-90",done,a8e7c10
 M17,website,"The site shows the sync, in place of ""Coming soon""","FR-64, FR-77",to do,
+M17,ci,The binary of a release has the sync,"NFR-09, NFR-10",done,
 M17,docs,The picture of the README shows an image and a private note,"FR-70, FR-84",done,a0197e7
-M18,feature,Sync which notes are private,"FR-70, FR-82",done,
+M18,feature,Sync which notes are private,"FR-70, FR-82",done,d1e54fe
 M18,feature,Sync the settings that an export has,"FR-75, FR-82",to do,

@@ -37,8 +37,19 @@ jobs:
             sh -s -- -y --profile minimal --default-toolchain none
           echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
 
+      # The credentials of the project's Google app, without which the binary has
+      # no sync (NFR-10): only this step has them, and a release never lacks it
+      # by accident.
       - name: Build
-        run: cargo build --release --locked
+        env:
+          NOTEBOOK_GOOGLE_CLIENT_ID: ${{ secrets.NOTEBOOK_GOOGLE_CLIENT_ID }}
+          NOTEBOOK_GOOGLE_CLIENT_SECRET: ${{ secrets.NOTEBOOK_GOOGLE_CLIENT_SECRET }}
+        run: |
+          if [ -z "${NOTEBOOK_GOOGLE_CLIENT_ID}" ] || [ -z "${NOTEBOOK_GOOGLE_CLIENT_SECRET}" ]; then
+            echo "::error::the secrets NOTEBOOK_GOOGLE_CLIENT_ID and NOTEBOOK_GOOGLE_CLIENT_SECRET are needed"
+            exit 1
+          fi
+          cargo build --release --locked
 
       - name: Check that it runs
         run: ./target/release/notebook --help
