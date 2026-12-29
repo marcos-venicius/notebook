@@ -457,7 +457,7 @@ They work as in `csview`:
 - **FR-44** **Help.** `F1`, or the help button beside the settings, opens a dialog in the format of
   `csview`'s, which explains the whole app and not only its shortcuts:
   - on the left, a search field and the subjects, each with its number of entries: Writing, Blocks
-    and tables, Notes and folders, Tabs, Saving, Find and move around, Zoom and width, Helix
+    and tables, Images, Notes and folders, Tabs, Saving, Google Drive, Find and move around, Zoom and width, Helix
     keys, Settings and files;
   - on the right, the subject picked: a sentence that introduces it, then its entries. An entry
     says what can be done, with a detail under it when it needs one, and how: the keys, the
@@ -466,7 +466,7 @@ They work as in `csview`:
   - the search starts focused. It covers the text and the keys of every subject, ignoring case,
     accents and spaces, marks what matched and groups the results by subject. Picking a subject
     clears it;
-  - it describes only what the installed version does. A change that adds or alters something the
+  - it describes only what the installed version does: one with no sync (FR-77) does not tell of it. A change that adds or alters something the
     user can do updates the help in the same change, in both languages;
   - shortcuts come from a single list in the code, which also feeds `--help` and the tooltips.
 - **FR-45** Settings are kept in `~/.config/notebook/config.toml`, and the state of FR-56 in

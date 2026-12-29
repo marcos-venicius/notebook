@@ -112,6 +112,21 @@ export const SUBJECTS = [
     ],
   },
   {
+    id: "sync",
+    entries: [
+      { id: "connect", detail: true, ways: [] },
+      { id: "goes", detail: true, ways: [] },
+      { id: "when", detail: true, ways: [] },
+      { id: "reload", detail: true, ways: [] },
+      { id: "both", detail: true, ways: [] },
+      { id: "deleted", detail: true, ways: [] },
+      { id: "outside", detail: true, ways: [] },
+      { id: "private", detail: true, ways: [] },
+      { id: "cloud", detail: true, ways: [] },
+      { id: "disconnect", detail: true, ways: [] },
+    ],
+  },
+  {
     id: "find",
     entries: [
       { id: "find", detail: true, ways: [{ action: "find" }] },
@@ -172,8 +187,9 @@ export const SUBJECTS = [
  * `kind` is "key", "type" or "words".
  * @param {(key: string) => string} t
  * @param {import("./shortcuts.js").Shortcut[]} shortcuts
+ * @param {boolean} hasSync whether this Notebook has the sync (FR-77)
  */
-export function subjectsIn(t, shortcuts) {
+export function subjectsIn(t, shortcuts, hasSync) {
   const shown = {
     action: (id) => keysOf(shortcuts, id).map((text) => ({ kind: "key", text })),
     key: (text) => [{ kind: "key", text }],
@@ -181,10 +197,11 @@ export function subjectsIn(t, shortcuts) {
     typed: (id) => [{ kind: "type", text: t(`help.typed.${id}`) }],
     words: (id) => [{ kind: "words", text: t(`help.words.${id}`) }],
   };
-  return SUBJECTS.map(({ id: subject, entries }) => ({
+  // Only what the installed Notebook does is told.
+  return SUBJECTS.filter(({ id }) => hasSync || id !== "sync").map(({ id: subject, entries }) => ({
     id: subject,
     name: t(`help.${subject}`),
-    intro: t(`help.${subject}.intro`),
+    intro: t(`help.${subject}.${hasSync && subject === "settings" ? "intro_sync" : "intro"}`),
     entries: entries.map(({ id, detail, ways }) => ({
       label: t(`help.${subject}.${id}`),
       detail: detail ? t(`help.${subject}.${id}.detail`) : "",

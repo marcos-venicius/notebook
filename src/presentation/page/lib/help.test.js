@@ -78,6 +78,17 @@ Saving:
   Folder with an unsaved note: [○]
   Closing with unsaved changes:
   File changed by another program:
+Google Drive:
+  Connect an account:
+  What is sent:
+  When it is sent and received:
+  A note changed on another computer:
+  A note changed on both computers:
+  Notes renamed, moved or deleted:
+  Files put in Drive by other ways:
+  Private notes:
+  The cloud in the top bar:
+  Disconnect:
 Find and move around:
   Find in the note: [Ctrl+F]
   Next or previous result: [Enter] [Shift+Enter]
@@ -119,17 +130,21 @@ Settings and files:
 `;
 
 /** The subjects in English, and the keys of the texts they took. */
-function english() {
+function english(hasSync = true) {
   const used = new Set();
-  const subjects = subjectsIn((key) => {
-    used.add(key);
-    return languages[0][key];
-  }, shortcuts);
+  const subjects = subjectsIn(
+    (key) => {
+      used.add(key);
+      return languages[0][key];
+    },
+    shortcuts,
+    hasSync,
+  );
   return { subjects, used };
 }
 
 test("every text of the help is there, and none is left over", () => {
-  const { used } = english();
+  const used = new Set([...english().used, ...english(false).used]);
   const parts = /^help\.(title|close|search|subjects|results?|none)$/;
   for (const texts of languages) {
     const there = Object.keys(texts).filter((key) => key.startsWith("help.") && !parts.test(key));
@@ -146,7 +161,7 @@ test("every shortcut is in the help", () => {
 
 test("each way has its look", () => {
   const { subjects } = english();
-  assert.equal(subjects.length, 10);
+  assert.equal(subjects.length, 11);
   const [writing, blocks, , , , saving] = subjects;
   assert.deepEqual([writing.id, writing.name], ["writing", "Writing"]);
   assert.match(writing.intro, /always shown formatted/);
@@ -176,6 +191,14 @@ test("each way has its look", () => {
     { kind: "key", text: "Shift+F10" },
   ]);
   assert.deepEqual(saving.entries[1].ways, []);
+});
+
+test("a Notebook with no sync does not tell of it", () => {
+  const { subjects, used } = english(false);
+  assert.equal(subjects.length, 10);
+  assert.ok(![...used].some((key) => key.includes("sync")));
+  assert.doesNotMatch(subjects.at(-1).intro, /Drive/);
+  assert.match(english().subjects.at(-1).intro, /Drive/);
 });
 
 test("the help, as a whole", () => {

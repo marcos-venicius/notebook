@@ -19,11 +19,13 @@ export class HelpScreen extends Modal {
   /**
    * @param {(key: string, values?: object) => string} t
    * @param {import("../lib/shortcuts.js").Shortcut[]} shortcuts
+   * @param {() => boolean} hasSync
    */
-  constructor(t, shortcuts) {
+  constructor(t, shortcuts, hasSync) {
     super("help");
     this.t = t;
     this.shortcuts = shortcuts;
+    this.hasSync = hasSync;
     this.picked = 0;
     $("help-search").addEventListener("input", () => this.draw());
     $("help-subjects").addEventListener("click", (event) => {
@@ -53,7 +55,7 @@ export class HelpScreen extends Modal {
 
   draw() {
     const { t, picked } = this;
-    const subjects = subjectsIn(t, this.shortcuts);
+    const subjects = subjectsIn(t, this.shortcuts, this.hasSync());
     const found = searchHelp(subjects, $("help-search").value);
     const listed = found ?? subjects;
     $("help-subjects").replaceChildren(

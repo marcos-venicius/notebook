@@ -200,7 +200,7 @@ const welcome = new Welcome(t, {
 /** What every tab has, unsaved changes included. */
 const textsOfTabs = () => tabs.map(({ id }) => editor.textOf(id));
 const settings = new SettingsScreen(t, send, () => send({ type: "look_first", clean: false }));
-const help = new HelpScreen(t, shortcuts);
+const help = new HelpScreen(t, shortcuts, () => settings.sync !== null);
 
 /** The dialogs that open over the app, but for the question about closing. */
 const viewer = new Viewer();

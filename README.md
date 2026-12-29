@@ -1,6 +1,6 @@
 # Notebook
 
-<img width="1200" alt="The Notebook window: tabs, the note manager on the left, and a note with tasks and a table" src="docs/notebook.png" />
+<img width="1200" alt="The Notebook window: tabs, the note manager on the left with a private note, and a note with tasks and an image" src="docs/notebook.png" />
 
 A minimalist desktop app for notes. You type Markdown and always see it formatted: there is no
 preview to switch to and no source to go back to. Notes are plain `.md` files, in a folder you
@@ -43,6 +43,35 @@ See it at <https://marcos-venicius.github.io/notebook/>.
   text and is written back as it was. A note changed by another program offers to reload.
 - **Light and dark themes** (Sereno), following the system or chosen, and the interface in English
   or Brazilian Portuguese.
+
+## Sync with Google Drive
+
+**Not in a release yet.** It is built, and comes in the next one.
+
+Connect a Google account in the settings, and your notes are the same on all your computers. It is
+optional, costs nothing, and there is no server of ours: Notebook talks to Google straight from your
+computer.
+
+- **Connecting.** You sign in in the browser, and then Notebook asks whether the account is the right one.
+  Nothing is sent before you say so.
+- **What goes.** Notes, folders and the images kept with them, to a folder named "Notebook" in your Drive,
+  which you may rename or move. Other files stay on the computer. Private notes go too, readable
+  there, and are not marked as private on another computer.
+- **When.** What you save goes five seconds later. What changed elsewhere comes when Notebook opens or its
+  window gets the focus. Without a connection you go on writing, and it goes when it is back.
+- **A note changed elsewhere** is updated by itself or, when it is open in a tab, once you click "Reload".
+- **A note changed on two computers** is kept twice: that of Drive has the name, and the other becomes a
+  copy beside it, as `Shopping (laptop, 2026-12-29).md`.
+- **What you delete** goes to the trash, of the system and of Drive. A folder deleted here goes to that of
+  Drive with everything in it.
+- **Files put in Drive by other ways do not come.** Notebook can only see the files it made there. Put them
+  in the notes folder instead.
+
+The [privacy policy](https://marcos-venicius.github.io/notebook/privacy.html) says what is done with the
+account, and how to disconnect it and delete what was sent.
+
+A build of your own has the sync only with the credentials of a Google app, given as
+`NOTEBOOK_GOOGLE_CLIENT_ID` and `NOTEBOOK_GOOGLE_CLIENT_SECRET` when it is built.
 
 ## Install
 
