@@ -13,7 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org):
 Work is recorded under `## Unreleased` as it lands. A release renames that heading to
 `## X.Y.Z — YYYY-MM-DD` and is tagged `vX.Y.Z`.
 
-## Unreleased
+## 2.1.0 — 2026-12-29
 
 - Sync with Google Drive: connect an account in the settings, and your notes, their folders and their
   images are the same on all your computers. It is optional and costs nothing, and the notes go straight

@@ -78,7 +78,7 @@
   "light.lead": "Uma nota é texto. Escrever uma não deveria exigir conta, navegador ou um formato que só um app consegue ler.",
   "light.network.figure": "0",
   "light.network.text": "Telemetria e servidores nossos. Suas notas ficam no seu disco e, se você conectar uma conta, no seu próprio Google Drive. Fora isso, a rede só é usada para as imagens da internet que você põe nelas.",
-  "light.size.figure": "4,0 MB",
+  "light.size.figure": "4,6 MB",
   "light.size.text": "O app inteiro: um binário, com fontes e interface, usando o webview que o seu sistema já tem.",
   "light.title": "Pequeno de propósito, e seu",
   "meta.title": "Notebook — notas em Markdown, sempre formatadas",

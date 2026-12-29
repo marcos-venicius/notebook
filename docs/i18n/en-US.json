@@ -78,7 +78,7 @@
   "light.lead": "A note is text. Writing one should not mean an account, a browser or a format that only one app can read.",
   "light.network.figure": "0",
   "light.network.text": "Telemetry, and servers of ours. Your notes stay on your disk and, if you connect an account, in your own Google Drive. Apart from that, the network is only for the images of the internet that you put in them.",
-  "light.size.figure": "4.0 MB",
+  "light.size.figure": "4.6 MB",
   "light.size.text": "The whole app: one binary, fonts and interface included, using the webview your system already has.",
   "light.title": "Small on purpose, and yours",
   "meta.title": "Notebook — notes in Markdown, always formatted",
