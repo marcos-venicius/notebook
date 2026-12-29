@@ -23,6 +23,10 @@ pub struct Stored {
     pub bytes: Vec<u8>,
     pub mark: Value,
     pub trashed: bool,
+    /// Whether it went to the trash with the folder it was in.
+    pub swept: bool,
+    /// What it had each time that something was put in it, with an ID.
+    pub revisions: Vec<(String, Vec<u8>)>,
 }
 
 type Meanwhile = (String, Box<dyn FnOnce(&FakeDrive)>);
@@ -115,16 +119,21 @@ impl FakeDrive {
     fn add(&self, about: &Value, kind: &str, bytes: &[u8]) -> Answer {
         let mut files = self.files.borrow_mut();
         let id = format!("id{:03}", files.len() + 1);
+        let parent = about["parents"][0].as_str().unwrap_or("mine");
+        // What is put in a folder of the trash is there too.
+        let trashed = files.iter().any(|it| it.id == parent && it.trashed);
         files.push(Stored {
             id: id.clone(),
             name: about["name"].as_str().unwrap().to_owned(),
-            parent: about["parents"][0].as_str().unwrap_or("mine").to_owned(),
+            parent: parent.to_owned(),
             kind: about["mimeType"].as_str().unwrap_or(kind).to_owned(),
             bytes: bytes.to_vec(),
             mark: about["appProperties"]["notebook"].clone(),
-            trashed: false,
+            trashed,
+            swept: false,
+            revisions: Vec::new(),
         });
-        ok(&json!({"id": id}))
+        ok(&json!({"id": id, "trashed": trashed}))
     }
 
     fn list(&self, query: &str) -> Answer {
@@ -163,8 +172,14 @@ impl FakeDrive {
         };
         if query.starts_with("uploadType=media") {
             kind.clone_into(&mut file.kind);
+            // What a test did to it by itself is one too.
+            for bytes in [file.bytes.clone(), body.to_vec()] {
+                let id = format!("r{}", file.revisions.len());
+                file.revisions.push((id, bytes));
+            }
             file.bytes = body.to_vec();
-            return ok(&json!({"id": id}));
+            let last = &file.revisions.last().unwrap().0;
+            return ok(&json!({"headRevisionId": last, "trashed": file.trashed}));
         }
         let to: Value = serde_json::from_slice(body).unwrap();
         if let Some(name) = to["name"].as_str() {
@@ -172,28 +187,51 @@ impl FakeDrive {
         }
         if let Some((_, parents)) = query.split_once("&addParents=") {
             let (new, old) = parents.split_once("&removeParents=").unwrap();
-            assert_eq!(file.parent, old);
+            if file.parent != old {
+                return error(400, "parentNotAParent");
+            }
             new.clone_into(&mut file.parent);
         }
         if to["trashed"] == true {
             let mut gone = vec![id.to_owned()];
-            while let Some(id) = gone.pop() {
-                for file in files.iter_mut().filter(|it| it.id == id || it.parent == id) {
+            while let Some(gone_id) = gone.pop() {
+                let it = |file: &&mut Stored| file.id == gone_id || file.parent == gone_id;
+                for file in files.iter_mut().filter(it) {
                     if !file.trashed {
                         file.trashed = true;
+                        file.swept = file.id != id;
                         gone.push(file.id.clone());
                     }
                 }
             }
         }
-        ok(&json!({"id": id}))
+        let file = files.iter_mut().find(|it| it.id == id).unwrap();
+        if to["trashed"] == false {
+            file.trashed = false;
+        }
+        ok(&json!({"id": id, "md5Checksum": sum(&file.bytes)}))
     }
 
     fn get(&self, id: &str, query: &str) -> Answer {
         let files = self.files.borrow();
+        let (id, revision) = id.split_once("/revisions").unwrap_or((id, "none"));
         let Some(file) = files.iter().find(|it| it.id == id) else {
             return error(404, "notFound");
         };
+        if revision.is_empty() {
+            let entry =
+                |(id, bytes): &(String, Vec<u8>)| json!({"id": id, "md5Checksum": sum(bytes)});
+            let all: Vec<Value> = file.revisions.iter().map(entry).collect();
+            return ok(&json!({"revisions": all}));
+        }
+        if let Some(id) = revision.strip_prefix('/') {
+            assert_eq!(query, "alt=media");
+            let (_, bytes) = file.revisions.iter().find(|it| it.0 == id).unwrap();
+            return Answer {
+                status: 200,
+                body: bytes.clone(),
+            };
+        }
         if query == "alt=media" {
             return Answer {
                 status: 200,

@@ -662,8 +662,8 @@ and every shortcut of section 10 work the same in both.
 ## 14. Planned: sync with Google Drive
 
 **Of this section, FR-82 is not built.** No
-release has the sync: they are built with no credentials until the rest is done, and it has had a
-security review. It is what was agreed. Each requirement moves to the section it
+release has the sync: they are built with no credentials until the rest is done. It had a security
+review. It is what was agreed. Each requirement moves to the section it
 belongs to in the change that makes it true.
 
 It is made for one person who uses Notebook on more than one computer, one at a time. It costs
@@ -688,8 +688,8 @@ person's own Drive.
     would disconnect the user's other computers too.
   - In Drive, the notes are in a folder named "Notebook", which Notebook makes in "My Drive", with the
     same folders as here. It is known by its ID, so the user may rename it or move it.
-  - Notes, folders and the images of `.images` are synced. Other files in the notes folder, such as
-    PDFs, stay on the computer.
+  - Notes, folders and the images of `.images` are synced. Other files, such as PDFs, stay on the
+    computer, those in `.images` too.
   - On a computer that has notes already, what is on one side alone goes to the other. When both have a
     note with different text, that of Drive keeps the name and the one here stays beside it as a copy,
     named as FR-79 says. Nothing is asked.
@@ -700,7 +700,13 @@ person's own Drive.
     neither is a link in the notes folder, nor what is reached through one.
   - An account, a notes folder or a folder in Drive that is not the one of the last time is taken as a
     first connection: nothing is deleted on either side. So is a notes folder with nothing in it, which
-    may be on a disk that is not there: the notes come back to it from Drive.
+    may be on a disk that is not there: the notes come back to it from Drive. And so is a folder in it
+    where another disk was the last time and is not now.
+  - What cannot be read here, such as a folder with no permission, is never taken as deleted: it stays
+    as it is on both sides, the rest is synced, and the cloud says that something is wrong.
+  - Drive lets several files have the same name in a folder, as when two computers make one at once. The
+    first keeps the name, the others get a number, as "Name 2", and all come. One that has the same
+    in it as the first goes to the trash of Drive. Folders with the same name are taken as one.
 - **FR-78** **Checking.** Notebook looks for changes in Drive when it opens and when its window gets the
   focus, in the background: notes can be edited meanwhile.
   - A note that is in no tab, with nothing here left to send, is updated by itself.
@@ -726,6 +732,9 @@ person's own Drive.
   sends it once. What is not saved is not sent.
   - Before it is sent, Notebook checks that the note has not changed in Drive since the last time. If
     it has, it is not written over: FR-79 applies.
+  - When two computers send the same note at once, the text that was written over is brought back from
+    Drive as a copy beside it, named as FR-79 says. One deleted elsewhere right as it is sent, or
+    changed right as it is deleted, comes back.
   - With no connection, notes are edited and saved as always, and sent when it is back.
     What did not go for any other reason is tried again too, every 30 seconds. One file that cannot go
     does not keep the others from it.
@@ -746,10 +755,17 @@ person's own Drive.
   are the same on every computer. A note deleted on another computer goes to the system's trash
   here, unless it has something that was not sent, and then it stays. One deleted here goes to the
   trash of Drive. Nothing is deleted for good.
-  - A folder deleted on one side stays where there is something in it that is new, changed or not
-    synced.
+  - A folder renamed or moved here is renamed or moved in Drive as it is, with all that is in it there.
+    It is known by a note or an image that is as it was, at the same place in it. One with none is made
+    again in Drive with its new name, and the old one goes to the trash.
+  - A folder deleted on one side stays where there is a note or an image in it that is new or changed.
+  - A folder deleted here goes to the trash of Drive with all that is in it there, files that Notebook
+    does not sync or cannot see included. One deleted in Drive stays here while it has other files.
+  - A note deleted and made again with the same name on another computer takes the place of the one
+    here, which goes to the trash.
   - A private note (FR-70) that is moved or renamed on another computer goes on private here, and so
-    does the copy of one that changed on both. Whether a note is private is not sent (FR-82).
+    does the copy of one that changed on both. One renamed and changed before it was sent does too, when
+    half of its words or more are the same. Whether a note is private is not sent (FR-82).
 - **FR-82** **Private notes and settings**, in a second stage: which notes are private (FR-70), and the
   settings that an export has (FR-75). Until then, a private note is not private on another computer.
   Notes are kept in Drive as they are, readable to who has the account.

@@ -916,11 +916,12 @@ mod tests {
             to,
         };
         let expected = [
+            News::Shifted(follows.clone()),
             News::Shifted(follows),
             News::Shifted(Shift::Gone(from)),
             SAME,
         ];
-        assert_eq!(told(&cloud, &[order(false)], 3), expected);
+        assert_eq!(told(&cloud, &[order(false)], 4), expected);
     }
 
     #[test]

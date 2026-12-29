@@ -1,7 +1,9 @@
 //! Notes as files on the disk (FR-20).
 
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use gio::glib::{Checksum, ChecksumType, DateTime};
 use gio::prelude::FileExt;
@@ -19,7 +21,7 @@ impl NoteStore for NoteFiles {
         if fs::metadata(path)?.is_file() {
             fs::read(path)
         } else {
-            Err(io::ErrorKind::InvalidInput.into())
+            Err(ErrorKind::InvalidInput.into())
         }
     }
 
@@ -28,8 +30,11 @@ impl NoteStore for NoteFiles {
     }
 
     fn exists(&self, path: &Path) -> bool {
-        // Not `Path::exists`, which says no for a link that leads nowhere.
-        fs::symlink_metadata(path).is_ok()
+        // Not `Path::exists`, which says no for a link that leads nowhere. And
+        // what cannot be looked at is not taken as gone.
+        fs::symlink_metadata(path).err().is_none_or(|error| {
+            !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+        })
     }
 
     fn is_folder(&self, path: &Path) -> bool {
@@ -44,13 +49,17 @@ impl NoteStore for NoteFiles {
         let mut listed = Vec::new();
         for entry in fs::read_dir(path)? {
             let entry = entry?;
-            // What a link that leads nowhere says is no note.
-            if let Ok(kind) = fs::metadata(entry.path()) {
-                listed.push(Listed {
-                    name: entry.file_name().to_string_lossy().into_owned(),
-                    folder: kind.is_dir(),
-                });
-            }
+            // What a link that leads nowhere says is no note. Anything else is
+            // there, even when it cannot be looked at.
+            let folder = match (fs::metadata(entry.path()), entry.file_type()) {
+                (Ok(kind), _) => kind.is_dir(),
+                (Err(_), Ok(kind)) if !kind.is_symlink() => kind.is_dir(),
+                _ => continue,
+            };
+            listed.push(Listed {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                folder,
+            });
         }
         listed.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(listed)
@@ -62,6 +71,10 @@ impl NoteStore for NoteFiles {
             .take(8)
             .collect();
         (time_before(0), code)
+    }
+
+    fn disk(&self, path: &Path) -> u64 {
+        fs::metadata(path).map(|it| it.dev()).unwrap_or_default()
     }
 
     fn week_ago(&self) -> String {
@@ -137,7 +150,7 @@ mod tests {
         fs::write(folder.0.join("a"), b"b")?;
         assert_eq!(NoteFiles.read(&folder.0.join("a"))?, b"b");
         let refused = NoteFiles.read(Path::new("/dev/null")).unwrap_err();
-        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(refused.kind(), ErrorKind::InvalidInput);
         Ok(())
     }
 
@@ -192,6 +205,38 @@ mod tests {
         );
         NoteFiles.list(&folder.0.join("none")).unwrap_err();
         Ok(())
+    }
+
+    #[test]
+    fn what_cannot_be_looked_at_is_still_there() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = TempPath::new();
+        let shut = folder.0.join("shut");
+        fs::create_dir_all(shut.join("inside"))?;
+        fs::write(shut.join("a.md"), b"a")?;
+        std::os::unix::fs::symlink("a.md", shut.join("link.md"))?;
+        // It says what it has, and nothing more of it.
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o600))?;
+        let listed = NoteFiles.list(&shut);
+        let is_there = NoteFiles.exists(&shut.join("a.md"));
+        let read = NoteFiles.read(&shut.join("a.md"));
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o700))?;
+        let listed = listed?.into_iter().map(|it| (it.name, it.folder));
+        let expected = [("a.md".to_owned(), false), ("inside".to_owned(), true)];
+        assert_eq!(listed.collect::<Vec<_>>(), expected);
+        assert!(is_there);
+        assert_eq!(read.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        // A file has nothing in it.
+        assert!(!NoteFiles.exists(&shut.join("a.md/b.md")));
+        Ok(())
+    }
+
+    #[test]
+    fn what_is_on_one_disk_says_the_same() {
+        let disk = |path: &str| NoteFiles.disk(Path::new(path));
+        assert_eq!(disk("/proc"), disk("/proc/self"));
+        assert_ne!(disk("/proc"), disk("/"));
+        assert_eq!(disk("/none"), 0);
     }
 
     #[test]

@@ -46,7 +46,8 @@ pub trait NoteStore {
     /// When it cannot be written; the note is then as it was.
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 
-    /// Whether there is anything at `path`: a note, a folder or a link.
+    /// Whether there is anything at `path`: a note, a folder or a link. What
+    /// cannot be looked at is taken as there.
     fn exists(&self, path: &Path) -> bool;
 
     /// Whether there is a folder at `path`, or a link to one.
@@ -67,6 +68,10 @@ pub trait NoteStore {
     /// time in UTC, as `20261228T143205Z`, and a code of what is in it, of
     /// eight hexadecimal digits, the same on every computer.
     fn mark(&self, bytes: &[u8]) -> (String, String);
+
+    /// Which disk what is at `path` is on: a number that is the same for all on
+    /// one.
+    fn disk(&self, path: &Path) -> u64;
 
     /// The time a week ago, as [`NoteStore::mark`] says it.
     fn week_ago(&self) -> String;

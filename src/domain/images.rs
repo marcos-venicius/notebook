@@ -129,6 +129,17 @@ pub fn image_name(time: &str, code: &str, mime: &str) -> String {
     format!("{time}-{code}.{extension}")
 }
 
+/// The extensions that Notebook gives to images.
+const KINDS: [&str; 5] = ["png", "jpg", "gif", "webp", "svg"];
+
+/// Whether a file with this name is an image that a note can show.
+#[must_use]
+pub fn is_image(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
+    let extension = extension.unwrap_or_default().to_ascii_lowercase();
+    extension == "jpeg" || KINDS.contains(&extension.as_str())
+}
+
 /// The code in the name of an image that [`image_name`] named, or none when
 /// it did not.
 #[must_use]
@@ -146,8 +157,8 @@ pub fn code_of(name: &str) -> Option<&str> {
                     _ => byte == sign,
                 })
     };
-    let known = ["png", "jpg", "gif", "webp", "svg"].contains(&extension);
-    (known && fits(time, "00000000T000000Z") && fits(code, "ffffffff")).then_some(code)
+    (KINDS.contains(&extension) && fits(time, "00000000T000000Z") && fits(code, "ffffffff"))
+        .then_some(code)
 }
 
 /// Whether the first element of `bytes`, after what may come before it, is

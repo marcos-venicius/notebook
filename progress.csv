@@ -79,15 +79,18 @@ M17,docs,Decide where the client ID and secret stay and what to do with no keyri
 M17,ci,"A release has a binary, built by its workflow, and the scripts that install it",NFR-09,done,fd5a62b
 M17,packaging,"install.sh downloads the latest release, and builds only when asked to",NFR-04,done,fd5a62b
 M17,website,The site and the README install with one line,"FR-64, NFR-04",done,fd5a62b
-M17,tooling,"Google Cloud project: Drive API, desktop credential and sign-in screen published","FR-77, NFR-10",doing,
+M17,tooling,"Google Cloud project: Drive API, desktop credential and sign-in screen published","FR-77, NFR-10",done,
 M17,feature,Connect and disconnect a Google account in the settings,"FR-77, NFR-06, NFR-10",done,"0693553, 75302e5"
 M17,feature,"Send a note to Drive a few seconds after it is saved, and what was left once back online",FR-80,done,23d459a
 M17,feature,"Look for changes in Drive on opening and on focus, and update notes that are in no tab",FR-78,done,23d459a
 M17,feature,"A note changed on another computer cannot be edited until reloaded, keeping a copy of what was not sent",FR-79,done,633f6ec
 M17,feature,"Folders, renames, moves and deleted notes are the same on every computer",FR-81,done,"23d459a, 9945344"
 M17,feature,Send and receive the images of notes,"FR-80, FR-84",done,23d459a
-M17,feature,Cleaning unused images looks at Drive first,"FR-80, FR-88",done,
-M17,tooling,"Security review of the whole sync, by an agent of its own, before any release has it","FR-77, NFR-10",to do,
+M17,feature,Cleaning unused images looks at Drive first,"FR-80, FR-88",done,95ceaef
+M17,tooling,"Security review of the whole sync, by an agent of its own, before any release has it","FR-77, NFR-10",doing,
+M17,bug,"Notes with the same name in Drive, or sent, deleted or unreadable at the wrong moment, are not lost","FR-79, FR-80, FR-81",done,
+M17,bug,"A folder renamed in Drive and then right after in Notebook does not come back, empty, with the old name",FR-81,done,
+M17,bug,"A folder renamed in Notebook is renamed in Drive at once, not made again there",FR-81,done,
 M17,docs,"Help and README explain the sync, what it sends, and that files put in Drive by other ways do not come","FR-77, NFR-06",to do,
 M17,website,The site shows the sync and has a privacy policy,"FR-64, FR-77",to do,
 M18,feature,Sync which notes are private,"FR-70, FR-82",to do,

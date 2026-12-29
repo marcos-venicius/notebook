@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use super::drive::{Drive, Trouble};
 use super::ports::{NoteStore, Store, Web};
 use crate::domain::names::{EXTENSION, first_free};
-use crate::domain::sync::{Here, Item, Step, There, is_synced, placed, plan};
+use crate::domain::sync::{
+    Fix, Here, Item, Placed, Step, There, carry, is_in, is_like, is_synced, placed, plan,
+};
 
 /// What both sides had the last time, kept between runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +27,30 @@ pub struct Ledger {
     pub root: String,
     /// What there was, by path.
     pub items: BTreeMap<String, Known>,
+    /// The folders that another disk was at.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub disks: BTreeSet<String>,
+}
+
+/// What is in the notes folder.
+#[derive(Debug, Default)]
+struct Scanned {
+    here: Here,
+    /// The folders that another disk is at.
+    disks: BTreeSet<String>,
+    /// What could not be read, which is left as it is on both sides.
+    unread: Vec<String>,
+    /// Why the first of them could not.
+    failed: Option<String>,
+}
+
+/// What each step of a sync goes by.
+struct Turn<'a> {
+    scope: &'a Scope,
+    here: &'a Here,
+    /// What was in each note that is about to go to the trash here.
+    going: Vec<(PathBuf, Vec<u8>)>,
+    tell: &'a dyn Fn(Shift),
 }
 
 /// A file or a folder that both sides had.
@@ -111,29 +137,19 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         is_over: &dyn Fn() -> bool,
         tell: &dyn Fn(Shift),
     ) -> Result<Synced, Trouble> {
-        let here = self.scan(&scope.folder)?;
+        let Scanned {
+            here,
+            disks,
+            unread,
+            failed,
+        } = self.scan(&scope.folder)?;
         let listing = self.drive.list()?;
         let root = match listing.root {
             Some(root) => root,
             None => self.drive.make_root()?,
         };
-        let mut there = placed(&listing.files, &root);
-        let mut ledger = self.kept.load();
-        // What another account, folder or root had says nothing of these. And a
-        // folder with nothing in it may be one of a disk that is not there: it
-        // is filled again, never taken as everything deleted.
-        let is_same = ledger.account == scope.account
-            && ledger.folder == scope.folder
-            && ledger.root == root
-            && !here.is_empty();
-        if !is_same {
-            ledger = Ledger {
-                account: scope.account.clone(),
-                folder: scope.folder.clone(),
-                root,
-                items: BTreeMap::new(),
-            };
-        }
+        let mut placed = placed(&listing.files, &root);
+        let mut ledger = self.remembered(scope, root, &here, disks);
         let known = ledger.items.iter().map(|(path, known)| {
             let item = known.sum.clone().map_or(Item::Folder, Item::File);
             (path.clone(), (known.id.clone(), item))
@@ -142,7 +158,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         // Whatever the steps are, one that was moved in Drive is the same note.
         let ways: BTreeMap<&String, &String> =
             known.iter().map(|(path, (id, _))| (id, path)).collect();
-        for (to, (id, _)) in &there {
+        for (to, (id, _)) in &placed.there {
             if let Some(from) = ways.get(id).filter(|from| **from != to) {
                 tell(Shift::Follows {
                     from: scope.folder.join(from),
@@ -150,8 +166,46 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 });
             }
         }
-        let mut synced = Synced::default();
-        for step in plan(&here, &there, &known) {
+        let mut synced = Synced {
+            failed,
+            ..Synced::default()
+        };
+        for fix in std::mem::take(&mut placed.fixes) {
+            if is_over() {
+                return Ok(synced);
+            }
+            match self.fix(fix) {
+                Err(Trouble::Failed(why)) => synced.failed = synced.failed.or(Some(why)),
+                done => done?,
+            }
+        }
+        let is_read = |path: &String| !unread.iter().any(|it| is_in(path, it));
+        let read = |side: &There| -> There {
+            let side = side.iter().filter(|(path, _)| is_read(path));
+            side.map(|(path, it)| (path.clone(), it.clone())).collect()
+        };
+        let ours: Here = here
+            .clone()
+            .into_iter()
+            .filter(|it| is_read(&it.0))
+            .collect();
+        let steps = plan(&ours, &read(&placed.there), &read(&known));
+        let going = steps.iter().filter_map(|step| match step {
+            // A folder has nothing to read.
+            Step::TrashHere(path) => {
+                let place = scope.folder.join(path);
+                let bytes = self.store.read(&place).ok()?;
+                Some((place, bytes))
+            }
+            _ => None,
+        });
+        let turn = Turn {
+            scope,
+            here: &here,
+            going: going.collect(),
+            tell,
+        };
+        for step in steps {
             if is_over() {
                 break;
             }
@@ -167,7 +221,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                 _ => {}
             }
             let is_news = !matches!(step, Step::Learn(_) | Step::Forget(_));
-            match self.take(step, scope, &here, &mut there, &mut ledger, tell) {
+            match self.take(step, &turn, &mut placed, &mut ledger) {
                 // One that cannot be done does not keep the others from it.
                 Err(Trouble::Failed(why)) => synced.failed = synced.failed.or(Some(why)),
                 done => done?,
@@ -180,33 +234,96 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         Ok(synced)
     }
 
+    /// What both sides had the last time, for what it still says something of.
+    fn remembered(
+        &self,
+        scope: &Scope,
+        root: String,
+        here: &Here,
+        disks: BTreeSet<String>,
+    ) -> Ledger {
+        let mut ledger = self.kept.load();
+        // What another account, folder or root had says nothing of these. And a
+        // folder with nothing in it may be one of a disk that is not there: it
+        // is filled again, never taken as everything deleted.
+        let is_same = ledger.account == scope.account
+            && ledger.folder == scope.folder
+            && ledger.root == root
+            && !here.is_empty();
+        if !is_same {
+            ledger = Ledger {
+                account: scope.account.clone(),
+                folder: scope.folder.clone(),
+                root,
+                ..Ledger::default()
+            };
+        }
+        // Nor does it say anything of a folder whose disk is not there now.
+        for gone in ledger.disks.difference(&disks) {
+            ledger.items.retain(|path, _| !is_in(path, gone));
+        }
+        ledger.disks = disks;
+        ledger
+    }
+
     /// What is in the notes folder. A link is left out, whatever it leads to:
     /// that is not in the folder.
-    fn scan(&self, root: &Path) -> Result<Here, Trouble> {
-        let mut here = Here::new();
+    fn scan(&self, root: &Path) -> Result<Scanned, Trouble> {
+        let mut scanned = Scanned::default();
         let mut folders = vec![String::new()];
         let real = self.store.real(root);
         while let Some(folder) = folders.pop() {
-            for listed in self.store.list(&root.join(&folder))? {
+            let at = root.join(&folder);
+            let inside = match self.store.list(&at) {
+                Err(error) if !folder.is_empty() => {
+                    scanned.leave(folder, &error);
+                    continue;
+                }
+                inside => inside?,
+            };
+            for listed in inside {
                 let path = if folder.is_empty() {
                     listed.name
                 } else {
                     format!("{folder}/{}", listed.name)
                 };
                 let place = root.join(&path);
-                if !is_synced(&path, listed.folder) || self.store.real(&place) != real.join(&path) {
+                if !is_synced(&path, listed.folder)
+                    || self.store.real(&real.join(&path)) != real.join(&path)
+                {
                     continue;
                 }
                 let item = if listed.folder {
+                    if self.store.disk(&place) != self.store.disk(&at) {
+                        scanned.disks.insert(path.clone());
+                    }
                     folders.push(path.clone());
                     Item::Folder
                 } else {
-                    Item::File((self.sum)(&self.store.read(&place)?))
+                    match self.store.read(&place) {
+                        Ok(bytes) => Item::File((self.sum)(&bytes)),
+                        Err(error) => {
+                            scanned.leave(path, &error);
+                            continue;
+                        }
+                    }
                 };
-                here.insert(path, item);
+                scanned.here.insert(path, item);
             }
         }
-        Ok(here)
+        Ok(scanned)
+    }
+
+    /// Does what makes the files of Drive have one path each.
+    fn fix(&self, fix: Fix) -> Result<(), Trouble> {
+        match fix {
+            Fix::Place { id, name, from, to } => self.drive.move_to(&id, &name, &from, &to),
+            // One that changed since is no more the same as the other.
+            Fix::Drop(id, item) if self.drive.look(&id)?.as_ref() == Some(&item) => {
+                self.drive.trash(&id, &item)
+            }
+            Fix::Drop(..) => Ok(()),
+        }
     }
 
     /// Whether the folders that lead to `path` are of the notes folder. One
@@ -235,12 +352,14 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
     fn take(
         &self,
         step: Step,
-        scope: &Scope,
-        here: &Here,
-        there: &mut There,
+        turn: &Turn,
+        placed: &mut Placed,
         ledger: &mut Ledger,
-        tell: &dyn Fn(Shift),
     ) -> Result<(), Trouble> {
+        let Turn {
+            scope, here, tell, ..
+        } = *turn;
+        let there = &mut placed.there;
         match step {
             Step::Learn(path) => {
                 if let Some((id, item)) = there.get(&path) {
@@ -250,19 +369,8 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
             Step::Forget(path) => {
                 ledger.items.remove(&path);
             }
-            Step::Send(path) => self.send(path, scope, there, ledger)?,
-            Step::MoveThere(from, to) => {
-                let Some((id, item)) = there.get(&from).cloned() else {
-                    return Ok(());
-                };
-                let (old, _) = self.folder_there(&from, there, ledger)?;
-                let (new, name) = self.folder_there(&to, there, ledger)?;
-                self.drive.move_to(&id, &name, &old, &new)?;
-                there.remove(&from);
-                there.insert(to.clone(), (id.clone(), item.clone()));
-                ledger.items.remove(&from);
-                learn(ledger, to, id, &item);
-            }
+            Step::Send(path) => self.send(path, turn, there, ledger)?,
+            Step::MoveThere(from, to) => self.move_there(&from, &to, placed, ledger)?,
             Step::TrashThere(path) => {
                 if let Some((id, item)) = there.get(&path).cloned() {
                     let now = self.drive.look(&id)?;
@@ -274,19 +382,15 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                     if is_full || is_back || now.is_some_and(|now| now != item) {
                         return Ok(());
                     }
-                    self.drive.trash(&id)?;
+                    self.drive.trash(&id, &item)?;
+                    for twin in placed.twins.remove(&path).unwrap_or_default() {
+                        self.drive.trash(&twin, &Item::Folder)?;
+                    }
                 }
                 there.remove(&path);
                 ledger.items.remove(&path);
             }
-            Step::Fetch(path) => {
-                let bytes = self.download(&path, there)?;
-                if self.is_inside(scope, &path)
-                    && self.now(scope, &path)? == here.get(&path).cloned()
-                {
-                    self.put(path, &bytes, scope, there, ledger)?;
-                }
-            }
+            Step::Fetch(path) => self.bring(path, turn, there, ledger)?,
             Step::Clash(path) => {
                 // Before anything is moved, so that the note is never missing.
                 let bytes = self.download(&path, there)?;
@@ -306,7 +410,19 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                     if let Some(folder) = place.parent() {
                         self.store.create_folder(folder)?;
                     }
+                    // Both sides have them now. Unknown, one renamed here before
+                    // the next sync would come back as new in Drive.
+                    for (way, _) in to.match_indices('/') {
+                        if let Some((id, item)) = there.get(&to[..way]) {
+                            learn(ledger, to[..way].to_owned(), id.clone(), item);
+                        }
+                    }
                     let old = scope.folder.join(&from);
+                    // It may have moved here too, since both had it.
+                    tell(Shift::Follows {
+                        from: old.clone(),
+                        to: place.clone(),
+                    });
                     self.store.rename(&old, &place)?;
                     tell(Shift::Gone(old));
                     if let Some(known) = ledger.items.remove(&from) {
@@ -323,6 +439,7 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
                     // One that is now at another path is no more at this.
                     Some(known) => {
                         there.values().any(|(id, _)| *id == known.id)
+                            || placed.twins.values().flatten().any(|id| *id == known.id)
                             || self.drive.look(&known.id)?.is_none()
                     }
                     None => true,
@@ -337,14 +454,74 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         Ok(())
     }
 
+    /// Moves in Drive what is at `from` to `to`, with all that is in it.
+    fn move_there(
+        &self,
+        from: &str,
+        to: &str,
+        placed: &mut Placed,
+        ledger: &mut Ledger,
+    ) -> Result<(), Trouble> {
+        let there = &mut placed.there;
+        let Some((id, _)) = there.get(from).cloned() else {
+            return Ok(());
+        };
+        let (old, _) = self.folder_there(from, there, ledger)?;
+        let (new, name) = self.folder_there(to, there, ledger)?;
+        self.drive.move_to(&id, &name, &old, &new)?;
+        // What both had stays as it was: what changed in Drive is still to come.
+        carry(there, from, to);
+        carry(&mut ledger.items, from, to);
+        let twins = placed.twins.remove(from).unwrap_or_default();
+        carry(&mut placed.twins, from, to);
+        for twin in twins {
+            self.drive.trash(&twin, &Item::Folder)?;
+        }
+        Ok(())
+    }
+
+    /// Has at `path` what Drive has there, unless what is here changed
+    /// meanwhile.
+    fn bring(
+        &self,
+        path: String,
+        turn: &Turn,
+        there: &There,
+        ledger: &mut Ledger,
+    ) -> Result<(), Trouble> {
+        let scope = turn.scope;
+        let bytes = self.download(&path, there)?;
+        let now = self.now(scope, &path)?;
+        if !self.is_inside(scope, &path) || now != turn.here.get(&path).cloned() {
+            return Ok(());
+        }
+        let place = scope.folder.join(&path);
+        let is_there = |id: &str| there.values().any(|(it, _)| it == id);
+        let known = ledger.items.get(&path);
+        if now.is_none() {
+            // It may be one of those that go, renamed and changed.
+            for (from, _) in turn.going.iter().filter(|it| is_like(&it.1, &bytes)) {
+                (turn.tell)(Shift::Follows {
+                    from: from.clone(),
+                    to: place.clone(),
+                });
+            }
+        } else if matches!(now, Some(Item::File(_))) && known.is_some_and(|it| !is_there(&it.id)) {
+            // Another took the path of this one, which was deleted.
+            self.store.trash(&place)?;
+        }
+        self.put(path, &bytes, scope, there, ledger)
+    }
+
     /// Sends what is at `path` now.
     fn send(
         &self,
         path: String,
-        scope: &Scope,
+        turn: &Turn,
         there: &mut There,
         ledger: &mut Ledger,
     ) -> Result<(), Trouble> {
+        let scope = turn.scope;
         let place = scope.folder.join(&path);
         if !self.store.exists(&place) {
             return Ok(());
@@ -356,19 +533,34 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
         }
         let bytes = self.store.read(&place)?;
         let item = Item::File((self.sum)(&bytes));
-        let id = match there.get(&path) {
-            Some((id, before)) => {
-                // It changed in Drive meanwhile: the next time sees it.
-                if self.drive.look(id)?.as_ref() != Some(before) {
-                    return Ok(());
-                }
-                self.drive.update(id, &name, &bytes)?;
-                id.clone()
-            }
-            None => self.drive.create(&name, &parent, &bytes)?,
+        let Some((id, before)) = there.get(&path).cloned() else {
+            let Some(id) = self.drive.create(&name, &parent, &bytes)? else {
+                // Its folder was deleted right before: the next time makes both.
+                return Ok(());
+            };
+            there.insert(path.clone(), (id.clone(), item.clone()));
+            learn(ledger, path, id, &item);
+            return Ok(());
+        };
+        // It changed in Drive meanwhile: the next time sees it.
+        if self.drive.look(&id)?.as_ref() != Some(&before) {
+            return Ok(());
+        }
+        let Some(ours) = self.drive.update(&id, &name, &bytes)? else {
+            // It was deleted right before: the next time makes it again.
+            return Ok(());
         };
         there.insert(path.clone(), (id.clone(), item.clone()));
-        learn(ledger, path, id, &item);
+        learn(ledger, path.clone(), id.clone(), &item);
+        // Another computer may have sent its own between the two.
+        if let Some(bytes) = self.drive.lost(&id, &ours, &before)? {
+            let copy = scope.folder.join(self.copy_of(scope, &path));
+            (turn.tell)(Shift::Follows {
+                from: place,
+                to: copy.clone(),
+            });
+            self.store.write(&copy, &bytes)?;
+        }
         Ok(())
     }
 
@@ -402,8 +594,11 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
 
     /// What is in the file at `path` in Drive; nothing for a folder.
     fn download(&self, path: &str, there: &There) -> Result<Vec<u8>, Trouble> {
-        let Some((id, Item::File(sum))) = there.get(path) else {
-            return Ok(Vec::new());
+        let (id, sum) = match there.get(path) {
+            Some((id, Item::File(sum))) => (id, sum),
+            Some((_, Item::Folder)) => return Ok(Vec::new()),
+            // The folder it is in could not be moved there.
+            None => return Err(Trouble::Failed(path.to_owned())),
         };
         let bytes = self.drive.fetch(id)?;
         // It changed again since it was listed, or came broken. Said, so that
@@ -446,6 +641,15 @@ impl<W: Web, S: NoteStore, L: Store<Ledger>> Syncing<'_, W, S, L> {
     }
 }
 
+impl Scanned {
+    /// Leaves out what is at `path`, which could not be read.
+    fn leave(&mut self, path: String, error: &io::Error) {
+        let why = format!("{path}: {error}");
+        self.failed.get_or_insert(why);
+        self.unread.push(path);
+    }
+}
+
 fn learn(ledger: &mut Ledger, path: String, id: String, item: &Item) {
     let sum = match item {
         Item::File(sum) => Some(sum.clone()),
@@ -460,7 +664,7 @@ mod tests {
 
     use super::*;
     use crate::application::cloud::Secret;
-    use crate::application::test_drive::{FakeDrive, error, sum};
+    use crate::application::test_drive::{FakeDrive, Stored, error, sum};
     use crate::application::test_support::{Kept, Memory};
 
     /// A computer with notes in `/n`.
@@ -638,6 +842,215 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_renamed_in_drive_and_right_after_here_is_one() {
+        let drive = FakeDrive::default();
+        let one = Computer::with(&["A/", "A/B/", "A/B/C/", "A/B/C/c.md=1", "A/a.md=2"]);
+        one.settle(&drive);
+        drive.change("A", |it| it.name = "There".to_owned());
+        // Only once: nothing comes between the two.
+        assert_eq!(one.sync(&drive), Ok(Synced::default()));
+        let (from, to) = (Path::new("/n/There"), Path::new("/n/Here"));
+        (&one.disk).rename(from, to).unwrap();
+        one.settle(&drive);
+        let expected = [
+            "Here/",
+            "Here/B/",
+            "Here/B/C/",
+            "Here/B/C/c.md=1",
+            "Here/a.md=2",
+        ];
+        assert_eq!(one.tree(), expected);
+        assert_eq!(drive.tree(), expected);
+    }
+
+    #[test]
+    fn a_folder_that_moves_here_moves_in_drive_at_once() {
+        let (one, two, drive) = two();
+        one.put("A/B/");
+        one.put("A/B/c.md=3");
+        one.settle(&drive);
+        two.settle(&drive);
+        // What Notebook does not sync goes with it.
+        let folder = drive
+            .files
+            .borrow()
+            .iter()
+            .find(|it| it.name == "A")
+            .unwrap()
+            .id
+            .clone();
+        drive.files.borrow_mut().push(Stored {
+            id: "pdf".to_owned(),
+            name: "x.pdf".to_owned(),
+            parent: folder.clone(),
+            ..Stored::default()
+        });
+        let rename = |from: &str, to: &str| {
+            let place = |path: &str| Path::new("/n").join(path);
+            (&one.disk).rename(&place(from), &place(to)).unwrap();
+        };
+        rename("A", "Z");
+        rename("Z/B", "Z/Y");
+        // Changed there meanwhile.
+        two.put("A/b.md=new");
+        two.settle(&drive);
+        drive.asked.borrow_mut().clear();
+        one.settle(&drive);
+        assert_eq!(drive.trashed(), [""; 0]);
+        let expected = [
+            ".images/",
+            ".images/x.png=i",
+            "Z/",
+            "Z/Y/",
+            "Z/Y/c.md=3",
+            "Z/b.md=new",
+            "a.md=1",
+        ];
+        assert_eq!(one.tree(), expected);
+        let files = drive.files.borrow();
+        assert_eq!(files.iter().find(|it| it.name == "Z").unwrap().id, folder);
+        drop(files);
+        two.settle(&drive);
+        assert_eq!(two.tree(), expected);
+        // Into a folder that is new too.
+        one.put("N/");
+        rename("Z", "N/Z");
+        one.settle(&drive);
+        two.settle(&drive);
+        assert_eq!(drive.trashed(), [""; 0]);
+        assert_eq!(two.tree(), one.tree());
+        assert!(one.tree().contains(&"N/Z/Y/c.md=3".to_owned()));
+    }
+
+    #[test]
+    fn a_folder_renamed_is_one_request() {
+        let (one, _, drive) = two();
+        drive.asked.borrow_mut().clear();
+        let (from, to) = (Path::new("/n/A"), Path::new("/n/Z"));
+        (&one.disk).rename(from, to).unwrap();
+        assert_eq!(one.sync(&drive), Ok(Synced::default()));
+        let asked = drive.asked.borrow();
+        let changes = asked.iter().filter(|it| !it.starts_with("Get"));
+        assert_eq!(changes.count(), 1, "{asked:?}");
+    }
+
+    #[test]
+    fn a_folder_that_is_twice_in_drive_moves_as_one() {
+        let (one, two, drive) = two();
+        let files = drive.files.borrow().clone();
+        let folder = files.iter().find(|it| it.name == "A").unwrap();
+        // It has a folder that is twice there too.
+        for (id, name, parent) in [
+            ("x1", "A", &*folder.parent),
+            ("x2", "B", &*folder.id),
+            ("x3", "B", &*folder.id),
+        ] {
+            drive.files.borrow_mut().push(Stored {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                parent: parent.to_owned(),
+                ..folder.clone()
+            });
+        }
+        one.settle(&drive);
+        let (from, to) = (Path::new("/n/A"), Path::new("/n/Z"));
+        (&one.disk).rename(from, to).unwrap();
+        // The folder inside is gone, in both.
+        (&one.disk).trash(Path::new("/n/Z/B")).unwrap();
+        one.settle(&drive);
+        two.settle(&drive);
+        let expected = [".images/", ".images/x.png=i", "Z/", "Z/b.md=2", "a.md=1"];
+        assert_eq!(one.tree(), expected);
+        assert_eq!(two.tree(), expected);
+        assert_eq!(drive.tree(), expected);
+    }
+
+    #[test]
+    fn a_folder_that_goes_into_another_that_was_renamed_goes_after_it() {
+        let (one, two, drive) = two();
+        one.put("B/b.md=4");
+        one.settle(&drive);
+        two.settle(&drive);
+        for (from, to) in [("/n/B", "/n/D"), ("/n/A", "/n/D/C")] {
+            (&one.disk).rename(Path::new(from), Path::new(to)).unwrap();
+        }
+        one.settle(&drive);
+        two.settle(&drive);
+        assert_eq!(drive.trashed(), [""; 0]);
+        let expected = [
+            ".images/",
+            ".images/x.png=i",
+            "D/",
+            "D/C/",
+            "D/C/b.md=2",
+            "D/b.md=4",
+            "a.md=1",
+        ];
+        assert_eq!(drive.tree(), expected);
+        assert_eq!(two.tree(), expected);
+    }
+
+    #[test]
+    fn a_folder_that_became_one_with_another_goes_from_where_it_was() {
+        let (one, _, drive) = two();
+        let files = drive.files.borrow().clone();
+        let folder = files.iter().find(|it| it.name == "A").unwrap();
+        // Its ID comes before, so that of the one here is the other.
+        drive.files.borrow_mut().push(Stored {
+            id: "a".to_owned(),
+            name: "Z".to_owned(),
+            ..folder.clone()
+        });
+        drive.change("A", |it| it.name = "Z".to_owned());
+        one.settle(&drive);
+        let expected = [".images/", ".images/x.png=i", "Z/", "Z/b.md=2", "a.md=1"];
+        assert_eq!(one.tree(), expected);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_moved_in_drive_loses_nothing() {
+        let (one, two, drive) = two();
+        // What does not change says that it is the same folder.
+        one.put("A/c.md=3");
+        one.settle(&drive);
+        two.settle(&drive);
+        two.put("A/b.md=theirs");
+        two.settle(&drive);
+        let (from, to) = (Path::new("/n/A"), Path::new("/n/Z"));
+        (&one.disk).rename(from, to).unwrap();
+        one.put("Z/b.md=ours");
+        *drive.refuses.borrow_mut() = Some((1, Ok(error(403, "forbidden"))));
+        *drive.once.borrow_mut() = true;
+        let synced = one.sync(&drive).unwrap();
+        assert_eq!(synced.failed.as_deref(), Some("HTTP 403 forbidden"));
+        assert!(one.tree().contains(&"Z/b.md=ours".to_owned()));
+        for _ in 0..3 {
+            one.sync(&drive).unwrap();
+            two.sync(&drive).unwrap();
+        }
+        assert_eq!(one.tree(), two.tree());
+        for text in ["=ours", "=theirs"] {
+            assert!(one.tree().iter().any(|it| it.ends_with(text)), "{text}");
+        }
+    }
+
+    #[test]
+    fn what_changed_in_drive_in_what_moved_here_still_comes_when_it_stops() {
+        for steps in 0..4 {
+            let (one, two, drive) = two();
+            two.put("a.md=new");
+            two.settle(&drive);
+            let (from, to) = (Path::new("/n/a.md"), Path::new("/n/z.md"));
+            (&one.disk).rename(from, to).unwrap();
+            one.steps.set(steps);
+            one.sync(&drive).unwrap();
+            one.steps.set(usize::MAX);
+            one.settle(&drive);
+            assert!(one.tree().contains(&"z.md=new".to_owned()), "{steps}");
+        }
+    }
+
+    #[test]
     fn a_note_changed_on_both_keeps_both() {
         let (one, two, drive) = two();
         one.put("A/b.md=one");
@@ -801,8 +1214,13 @@ mod tests {
     fn what_cannot_be_read_or_listed_deletes_nothing() {
         let (one, _, drive) = two();
         one.disk.refuse(true);
-        assert!(matches!(one.sync(&drive), Err(Trouble::Failed(_))));
+        assert!(one.sync(&drive).unwrap().failed.is_some());
+        assert_eq!(drive.trashed(), [""; 0]);
         one.disk.refuse(false);
+        // With nothing to go by, there is nothing to do.
+        one.disk.unread.borrow_mut().insert("/n".into());
+        assert!(matches!(one.sync(&drive), Err(Trouble::Failed(_))));
+        one.disk.unread.borrow_mut().clear();
         for (left, answer, trouble) in [
             (
                 0,
@@ -1009,12 +1427,12 @@ mod tests {
         one.settle(&drive);
         one.put("z.md=changed");
         one.settle(&drive);
-        assert_eq!(shifts(&two, &drive), ["a.md>z.md", "a.md>"]);
+        assert_eq!(shifts(&two, &drive), ["a.md>z.md", "a.md>z.md", "a.md>"]);
         // Said before it is there, and after it is not where it was.
         let has = |tree: &[String], path: &str| tree.iter().any(|it| it.starts_with(path));
         let told = two.shifts.borrow().clone();
         assert!(!has(&told[0].1, "z.md") && has(&told[0].1, "a.md"));
-        assert!(has(&told[1].1, "z.md") && !has(&told[1].1, "a.md"));
+        assert!(has(&told[2].1, "z.md") && !has(&told[2].1, "a.md"));
         // With a change here that was not sent, both stay.
         rename("z.md", "y.md");
         one.settle(&drive);
@@ -1038,6 +1456,25 @@ mod tests {
     }
 
     #[test]
+    fn a_note_moved_there_from_a_folder_renamed_here_is_told_as_the_same() {
+        let (one, two, drive) = two();
+        one.put("A/c.md=3");
+        one.settle(&drive);
+        two.settle(&drive);
+        let rename = |computer: &Computer, from: &str, to: &str| {
+            (&computer.disk)
+                .rename(Path::new(from), Path::new(to))
+                .unwrap();
+        };
+        rename(&one, "/n/A/b.md", "/n/b.md");
+        one.settle(&drive);
+        rename(&two, "/n/A", "/n/Z");
+        let told = shifts(&two, &drive);
+        assert!(told.contains(&"Z/b.md>b.md".to_owned()), "{told:?}");
+        assert!(two.tree().contains(&"b.md=2".to_owned()));
+    }
+
+    #[test]
     fn a_note_saved_while_it_comes_is_not_written_over() {
         let (one, two, drive) = two();
         one.put("a.md=theirs");
@@ -1053,10 +1490,302 @@ mod tests {
         assert!(tree.contains(&"a (pc, 2026-12-28).md=mine".to_owned()));
     }
 
+    /// Has `note` on this computer, which goes to Drive while the other is in
+    /// the middle of a sync, right before its first request with `asked`.
+    fn at_once(computer: Computer, note: &'static str, drive: &FakeDrive, asked: &str) {
+        meanwhile(drive, asked, move |drive| {
+            computer.put(note);
+            computer.sync(drive).unwrap();
+        });
+    }
+
+    /// Syncs each of `computers` until nothing is left to do, and checks that
+    /// all have the same.
+    fn settled(computers: &[&Computer], drive: &FakeDrive) -> Vec<String> {
+        for _ in 0..3 {
+            for computer in computers {
+                assert_eq!(computer.sync(drive).unwrap().failed, None);
+            }
+        }
+        for computer in computers {
+            computer.settle(drive);
+            assert_eq!(computer.tree(), drive.tree());
+        }
+        drive.tree()
+    }
+
+    #[test]
+    fn two_notes_made_with_the_same_name_at_once_both_stay() {
+        let (one, two, drive) = two();
+        let last = Computer::with(&[]);
+        last.settle(&drive);
+        one.put("New.md=from one");
+        at_once(two, "New.md=from two", &drive, "Post");
+        one.sync(&drive).unwrap();
+        let tree = settled(&[&one, &last], &drive);
+        for note in ["New.md=from two", "New 2.md=from one"] {
+            assert!(tree.contains(&note.to_owned()), "{tree:?}");
+        }
+        assert_eq!(drive.trashed(), [""; 0]);
+    }
+
+    #[test]
+    fn the_same_note_made_at_once_is_one() {
+        let (one, two, drive) = two();
+        one.put("New.md=same");
+        at_once(two, "New.md=same", &drive, "Post");
+        one.sync(&drive).unwrap();
+        settled(&[&one], &drive);
+        assert_eq!(drive.trashed(), ["New.md"]);
+        assert!(one.tree().contains(&"New.md=same".to_owned()));
+        // But not when it changed since they were listed.
+        let (one, two, drive) = self::two();
+        one.put("New.md=same");
+        at_once(two, "New.md=same", &drive, "Post");
+        one.sync(&drive).unwrap();
+        meanwhile(&drive, "fields=trashed", |drive| {
+            let mut files = drive.files.borrow_mut();
+            files.last_mut().unwrap().bytes = b"changed".to_vec();
+        });
+        one.sync(&drive).unwrap();
+        let tree = settled(&[&one], &drive);
+        assert!(tree.contains(&"New 2.md=changed".to_owned()), "{tree:?}");
+    }
+
+    #[test]
+    fn a_note_renamed_in_drive_to_the_name_of_another_writes_over_neither() {
+        for (from, to) in [("a.md", "b.md"), ("b.md", "a.md")] {
+            let one = Computer::with(&["a.md=text A", "b.md=text B"]);
+            let drive = FakeDrive::default();
+            one.settle(&drive);
+            drive.change(from, |it| to.clone_into(&mut it.name));
+            let tree = settled(&[&one], &drive);
+            let texts: BTreeSet<&str> = tree
+                .iter()
+                .map(|it| it.split_once('=').unwrap().1)
+                .collect();
+            assert_eq!(texts, ["text A", "text B"].into());
+            assert_eq!(tree.len(), 2);
+        }
+    }
+
+    #[test]
+    fn folders_made_with_the_same_name_at_once_become_one() {
+        let (one, two, drive) = two();
+        one.put("W/1.md=one");
+        at_once(two, "W/2.md=two", &drive, "Post");
+        one.sync(&drive).unwrap();
+        for _ in 0..3 {
+            one.sync(&drive).unwrap();
+        }
+        let has = |tree: &[String], note: &str| tree.contains(&note.to_owned());
+        assert!(has(&one.tree(), "W/1.md=one") && has(&one.tree(), "W/2.md=two"));
+        let last = Computer::with(&[]);
+        last.settle(&drive);
+        assert_eq!(last.tree(), one.tree());
+        // Deleted, both go.
+        for note in ["/n/W/1.md", "/n/W/2.md", "/n/W"] {
+            (&one.disk).trash(Path::new(note)).unwrap();
+        }
+        one.settle(&drive);
+        assert_eq!(drive.tree(), NOTES);
+        last.settle(&drive);
+        assert_eq!(last.tree(), NOTES);
+    }
+
+    #[test]
+    fn it_stops_while_it_gives_names() {
+        let one = Computer::with(&["a.md=1", "b.md=2"]);
+        let drive = FakeDrive::default();
+        one.settle(&drive);
+        drive.change("b.md", |it| "a.md".clone_into(&mut it.name));
+        one.steps.set(0);
+        assert_eq!(one.sync(&drive), Ok(Synced::default()));
+        assert_eq!(drive.tree(), ["a.md=1", "a.md=2"]);
+        assert_eq!(one.tree(), ["a.md=1", "b.md=2"]);
+        one.steps.set(usize::MAX);
+        // One that Drive does not take is said.
+        *drive.refuses.borrow_mut() = Some((1, Ok(error(400, "badName"))));
+        *drive.once.borrow_mut() = true;
+        let failed = Some("HTTP 400 badName".to_owned());
+        assert_eq!(one.sync(&drive).unwrap().failed, failed);
+        assert_eq!(settled(&[&one], &drive).len(), 2);
+    }
+
+    #[test]
+    fn a_folder_deleted_here_goes_with_what_notebook_does_not_sync() {
+        let (one, _, drive) = two();
+        let folder = drive
+            .files
+            .borrow()
+            .iter()
+            .find(|it| it.name == "A")
+            .unwrap()
+            .id
+            .clone();
+        drive.files.borrow_mut().push(Stored {
+            id: "id900".to_owned(),
+            name: "contract.pdf".to_owned(),
+            parent: folder,
+            ..Default::default()
+        });
+        (&one.disk).trash(Path::new("/n/A")).unwrap();
+        one.settle(&drive);
+        assert_eq!(drive.trashed(), ["A", "b.md", "contract.pdf"]);
+    }
+
+    #[test]
+    fn a_note_sent_by_two_at_once_keeps_both() {
+        let (one, two, drive) = two();
+        one.put("a.md=from one");
+        at_once(two, "a.md=from two", &drive, "Patch");
+        assert_eq!(shifts(&one, &drive), ["a.md>a (pc, 2026-12-28).md"]);
+        let tree = settled(&[&one], &drive);
+        for note in ["a.md=from one", "a (pc, 2026-12-28).md=from two"] {
+            assert!(tree.contains(&note.to_owned()), "{tree:?}");
+        }
+    }
+
+    #[test]
+    fn a_note_changed_right_as_it_is_deleted_comes_back() {
+        let (one, two, drive) = two();
+        one.disk.remove("/n/a.md");
+        at_once(two, "a.md=from two", &drive, "Patch");
+        one.sync(&drive).unwrap();
+        assert_eq!(drive.trashed(), [""; 0]);
+        let tree = settled(&[&one], &drive);
+        assert!(tree.contains(&"a.md=from two".to_owned()), "{tree:?}");
+    }
+
+    #[test]
+    fn a_note_deleted_right_as_it_is_sent_is_made_again() {
+        let (one, two, drive) = two();
+        one.put("a.md=mine");
+        meanwhile(&drive, "Patch", move |drive| {
+            two.disk.remove("/n/a.md");
+            two.sync(drive).unwrap();
+        });
+        one.sync(&drive).unwrap();
+        let tree = settled(&[&one], &drive);
+        assert!(tree.contains(&"a.md=mine".to_owned()), "{tree:?}");
+    }
+
+    #[test]
+    fn a_new_note_whose_folder_is_deleted_right_as_it_is_sent_is_made_again() {
+        let (one, two, drive) = two();
+        one.put("A/new.md=3");
+        meanwhile(&drive, "uploadType=multipart", |drive| {
+            drive.change("A", |it| it.trashed = true);
+            drive.change("b.md", |it| it.trashed = true);
+        });
+        one.sync(&drive).unwrap();
+        one.sync(&drive).unwrap();
+        one.settle(&drive);
+        two.settle(&drive);
+        let expected = [".images/", ".images/x.png=i", "A/", "A/new.md=3", "a.md=1"];
+        assert_eq!(one.tree(), expected);
+        assert_eq!(two.tree(), expected);
+    }
+
+    #[test]
+    fn a_note_made_again_in_drive_takes_the_place_of_the_one_deleted() {
+        let (one, two, drive) = two();
+        one.disk.remove("/n/a.md");
+        one.settle(&drive);
+        one.put("a.md=another");
+        one.settle(&drive);
+        two.settle(&drive);
+        assert_eq!(two.tree(), one.tree());
+        assert_eq!(two.disk.trashed(), ["/n/a.md"]);
+        // One that only changed is no other.
+        one.put("a.md=changed");
+        one.settle(&drive);
+        two.settle(&drive);
+        assert_eq!(two.tree(), one.tree());
+        assert_eq!(two.disk.trashed(), ["/n/a.md"]);
+    }
+
+    #[test]
+    fn what_cannot_be_read_here_is_left_as_it_is_in_drive() {
+        for (unread, left) in [("/n/A", "A"), ("/n/a.md", "a.md"), ("/n/A/b.md", "A/b.md")] {
+            let (one, two, drive) = two();
+            one.disk.unread.borrow_mut().insert(unread.into());
+            one.put("c.md=new");
+            two.put("A/d.md=new");
+            two.put("a.md=changed");
+            two.put("A/b.md=changed");
+            two.settle(&drive);
+            let before = one.disk.get(
+                &unread
+                    .replace("/n/A", "/n/A/b.md")
+                    .replace("b.md/b.md", "b.md"),
+            );
+            let failed = one.sync(&drive).unwrap().failed.unwrap();
+            assert_eq!(failed, format!("{left}: permission denied"));
+            assert!(drive.tree().contains(&"c.md=new".to_owned()));
+            assert_eq!(drive.trashed(), [""; 0]);
+            let after = one.disk.get(
+                &unread
+                    .replace("/n/A", "/n/A/b.md")
+                    .replace("b.md/b.md", "b.md"),
+            );
+            assert_eq!(after, before);
+            // And comes once it can.
+            one.disk.unread.borrow_mut().clear();
+            settled(&[&one, &two], &drive);
+        }
+    }
+
+    #[test]
+    fn a_folder_whose_disk_is_not_there_is_not_taken_as_deleted() {
+        let (one, two, drive) = two();
+        one.disk.disks.borrow_mut().insert("/n/A".into());
+        one.settle(&drive);
+        // As the folder where it was is, with something in it or not.
+        one.disk.disks.borrow_mut().clear();
+        one.disk.remove("/n/A/b.md");
+        one.put("A/c.md=new");
+        one.disk.remove("/n/a.md");
+        one.settle(&drive);
+        assert_eq!(drive.trashed(), ["a.md"]);
+        assert!(one.tree().contains(&"A/b.md=2".to_owned()));
+        // From then on it is a folder like any other.
+        one.disk.remove("/n/A/b.md");
+        one.settle(&drive);
+        assert_eq!(drive.trashed(), ["b.md", "a.md"]);
+        settled(&[&two, &one], &drive);
+    }
+
+    #[test]
+    fn a_note_renamed_and_changed_there_is_told_as_the_same() {
+        let one = Computer::with(&["a.md=some words here", "b.md=else"]);
+        let drive = FakeDrive::default();
+        one.settle(&drive);
+        let two = Computer::with(&[]);
+        two.settle(&drive);
+        one.disk.remove("/n/a.md");
+        one.disk.remove("/n/b.md");
+        one.put("z.md=some words there");
+        one.put("y.md=nothing of it");
+        one.settle(&drive);
+        assert_eq!(shifts(&two, &drive), ["a.md>z.md", "b.md>", "a.md>"]);
+        // Before it is there.
+        assert!(
+            !two.shifts.borrow()[0]
+                .1
+                .iter()
+                .any(|it| it.starts_with("z.md"))
+        );
+    }
+
     #[test]
     fn whatever_is_done_on_two_computers_they_end_the_same_and_lose_nothing() {
         for seed in 1..=60_u64 {
             let (one, two, drive) = two();
+            // Left behind, so that one can sync in the middle of the other.
+            let one: &'static Computer = Box::leak(Box::new(one));
+            let two: &'static Computer = Box::leak(Box::new(two));
+            let drive: &'static FakeDrive = Box::leak(Box::new(drive));
             let mut chance = seed;
             let mut next = |most: u64| {
                 chance = chance
@@ -1068,10 +1797,23 @@ mod tests {
             let mut written = 0;
             let mut newest = BTreeSet::new();
             for _ in 0..25 {
-                let computer = if next(2) == 0 { &one } else { &two };
+                let computer = if next(2) == 0 { one } else { two };
                 let pick = |at: u64| paths[usize::try_from(at).unwrap()];
                 let path = format!("/n/{}", pick(next(6)));
-                match next(5) {
+                match next(7) {
+                    6 => {
+                        let folders = ["A", "B", "B/C", "D"];
+                        let mut pick = || {
+                            let at = usize::try_from(next(4)).unwrap();
+                            Path::new("/n").join(folders[at])
+                        };
+                        let (from, to) = (pick(), pick());
+                        let disk = &computer.disk;
+                        if disk.exists(&from) && !disk.exists(&to) && !to.starts_with(&from) {
+                            disk.create_folder(to.parent().unwrap()).unwrap();
+                            disk.rename(&from, &to).unwrap();
+                        }
+                    }
                     0 | 1 => {
                         written += 1;
                         let text = format!("text{written}");
@@ -1096,19 +1838,45 @@ mod tests {
                             computer.disk.remove(&path);
                         }
                     }
+                    4 => {
+                        // The other syncs too, in the middle of it.
+                        let asked = ["Post", "Patch", "alt=media", "fields=trashed", "Get"];
+                        let asked = asked[usize::try_from(next(5)).unwrap()];
+                        let other = if std::ptr::eq(computer, one) {
+                            two
+                        } else {
+                            one
+                        };
+                        if next(3) == 0 {
+                            meanwhile(drive, asked, move |drive| {
+                                other.sync(drive).unwrap();
+                            });
+                        }
+                        computer.sync(drive).unwrap();
+                        drive.meanwhile.borrow_mut().take();
+                    }
                     _ => {
-                        computer.sync(&drive).unwrap();
+                        computer.sync(drive).unwrap();
                     }
                 }
             }
-            for _ in 0..3 {
-                one.sync(&drive).unwrap();
-                two.sync(&drive).unwrap();
+            for _ in 0..4 {
+                one.sync(drive).unwrap();
+                two.sync(drive).unwrap();
             }
-            one.settle(&drive);
-            two.settle(&drive);
+            one.settle(drive);
+            two.settle(drive);
             assert_eq!(one.tree(), two.tree(), "{seed}");
-            assert_eq!(one.tree(), drive.tree(), "{seed}");
+            // Folders made at once stay two there, and are one here.
+            let mut there = drive.tree();
+            there.dedup();
+            assert_eq!(one.tree(), there, "{seed}");
+            // A note put in a folder right as that goes to the trash goes too.
+            let files = drive.files.borrow();
+            let swept = files.iter().filter(|it| it.swept);
+            for note in swept {
+                newest.remove(&String::from_utf8(note.bytes.clone()).unwrap());
+            }
             let there: BTreeSet<String> = one
                 .tree()
                 .iter()

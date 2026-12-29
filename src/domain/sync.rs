@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::images::FOLDER;
+use super::images::{FOLDER, is_image};
+use super::names::first_free;
 
 /// A note, an image or a folder, on one side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,34 +59,121 @@ pub enum Step {
     TrashHere(String),
 }
 
+/// Something that makes the files of Drive have one path each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fix {
+    /// What has this ID takes a name, and goes from a folder to another, or
+    /// stays in it when both are the same.
+    Place {
+        /// Its ID.
+        id: String,
+        /// The name.
+        name: String,
+        /// The ID of the folder it is in.
+        from: String,
+        /// The ID of the folder it goes to.
+        to: String,
+    },
+    /// The file of this ID has the same in it as another of the same path, and
+    /// goes to the trash of Drive.
+    Drop(String, Item),
+}
+
+/// What is in the folder of the notes in Drive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Placed {
+    /// Each thing by its path, as it is once `fixes` are done.
+    pub there: There,
+    /// What Drive has otherwise, to be done to it.
+    pub fixes: Vec<Fix>,
+    /// The IDs of other folders that are at the path of one.
+    pub twins: BTreeMap<String, Vec<String>>,
+}
+
 /// Where each of `files` is, from the folder of ID `root`. Left out is what
 /// is not under it, and what has a name that cannot be the one of a file
-/// here: it could be written outside of the notes folder. Of those with the
-/// same path, one alone is kept: the first by ID, on every computer.
+/// here: it could be written outside of the notes folder.
+///
+/// Drive lets several things have one path. Of files, the first by ID keeps it,
+/// and the others get names of their own, or go when they are the same. Folders
+/// are taken as one, of all that is in them. It comes out the same on every
+/// computer.
 #[must_use]
-pub fn placed(files: &[Listed], root: &str) -> There {
+pub fn placed(files: &[Listed], root: &str) -> Placed {
     let mut inside: HashMap<&str, Vec<&Listed>> = HashMap::new();
     for file in files {
         inside.entry(&file.parent).or_default().push(file);
     }
-    let mut there = There::new();
-    let mut folders = vec![(root, String::new())];
-    while let Some((id, way)) = folders.pop() {
+    let mut placed = Placed::default();
+    // Each folder by its path, with its IDs.
+    let mut folders = BTreeMap::from([(String::new(), vec![root])]);
+    while let Some((way, ids)) = folders.pop_first() {
         // Taken out, so that a folder inside itself is looked into once.
-        let mut found = inside.remove(id).unwrap_or_default();
+        let found = ids.iter().filter_map(|id| inside.remove(id));
+        let mut found: Vec<&Listed> = found.flatten().collect();
         found.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut others = Vec::new();
         for file in found {
             let path = format!("{way}{}", file.name);
-            if !is_synced(&path, file.item == Item::Folder) || there.contains_key(&path) {
+            let is_folder = file.item == Item::Folder;
+            if !is_synced(&path, is_folder) {
                 continue;
             }
-            if file.item == Item::Folder {
-                folders.push((&file.id, format!("{path}/")));
+            match placed.there.get(&path).map(|(_, item)| item) {
+                None => {
+                    if is_folder {
+                        folders.insert(format!("{path}/"), vec![&file.id]);
+                    }
+                    placed.put(path, file, &file.name, ids[0]);
+                }
+                Some(Item::Folder) if is_folder => {
+                    if let Some(ids) = folders.get_mut(&format!("{path}/")) {
+                        ids.push(&file.id);
+                    }
+                    placed.twins.entry(path).or_default().push(file.id.clone());
+                }
+                Some(item) if *item == file.item => {
+                    let fix = Fix::Drop(file.id.clone(), file.item.clone());
+                    placed.fixes.push(fix);
+                }
+                Some(_) => others.push(file),
             }
-            there.insert(path, (file.id.clone(), file.item.clone()));
+        }
+        for file in others {
+            let (stem, extension) = match file.name.rsplit_once('.') {
+                Some((stem, extension)) => (stem, format!(".{extension}")),
+                None => (file.name.as_str(), String::new()),
+            };
+            let named = |stem: &str| format!("{stem}{extension}");
+            let is_taken = |stem: &str| {
+                let path = format!("{way}{}", named(stem));
+                placed.there.contains_key(&path)
+            };
+            let name = named(&first_free(stem, is_taken));
+            let path = format!("{way}{name}");
+            if file.item == Item::Folder {
+                folders.insert(format!("{path}/"), vec![&file.id]);
+            }
+            placed.put(path, file, &name, ids[0]);
         }
     }
-    there
+    placed
+}
+
+impl Placed {
+    /// Has `file` at `path`, with this name in the folder of ID `to`.
+    fn put(&mut self, path: String, file: &Listed, name: &str, to: &str) {
+        if file.name != name || file.parent != to {
+            self.fixes.push(Fix::Place {
+                id: file.id.clone(),
+                name: name.to_owned(),
+                from: file.parent.clone(),
+                to: to.to_owned(),
+            });
+        }
+        let at = (file.id.clone(), file.item.clone());
+        self.there.insert(path, at);
+    }
 }
 
 /// Whether what is at `path` is synced: notes, folders, and the images in the
@@ -100,7 +188,7 @@ pub fn is_synced(path: &str, folder: bool) -> bool {
             && !name.contains(['\\', '\0', '\n', '\r', char::REPLACEMENT_CHARACTER])
     };
     if way == FOLDER {
-        return !folder && is_plain(name);
+        return !folder && is_plain(name) && is_image(name);
     }
     if folder && path == FOLDER {
         return true;
@@ -185,10 +273,90 @@ pub fn plan(here: &Here, there: &There, known: &There) -> Vec<Step> {
     steps
 }
 
+/// Whether `one` and `other` have half of their words or more in common: a note
+/// and what became of it.
+#[must_use]
+pub fn is_like(one: &[u8], other: &[u8]) -> bool {
+    let words = |bytes: &[u8]| -> BTreeSet<Vec<u8>> {
+        let words = bytes.split(u8::is_ascii_whitespace).map(<[u8]>::to_vec);
+        words.filter(|word| !word.is_empty()).collect()
+    };
+    let (one, other) = (words(one), words(other));
+    let common = one.intersection(&other).count();
+    common > 0 && common * 2 >= one.len().max(other.len())
+}
+
+/// Has what `items` have at `from`, and all that is in it, at `to`.
+pub fn carry<T>(items: &mut BTreeMap<String, T>, from: &str, to: &str) {
+    let all = std::mem::take(items).into_iter();
+    let moved = all.map(|(path, it)| {
+        if is_in(&path, from) {
+            (format!("{to}{}", &path[from.len()..]), it)
+        } else {
+            (path, it)
+        }
+    });
+    *items = moved.collect();
+}
+
+/// Finds the folders that moved here, so that each moves in Drive at once, with
+/// all that is in it. One is known by a file that is at the same place in it.
+fn folder_moves(here: &Here, there: &mut There, known: &mut There, steps: &mut Vec<Step>) {
+    let mut files: HashMap<&str, Vec<&String>> = HashMap::new();
+    for (path, item) in here {
+        if let Item::File(sum) = item {
+            files.entry(sum).or_default().push(path);
+        }
+    }
+    // By where they go, so that a folder goes before what goes into it.
+    while let Some((to, from)) = folder_to_move(here, &files, there, known) {
+        carry(there, &from, &to);
+        carry(known, &from, &to);
+        steps.push(Step::MoveThere(from, to));
+    }
+}
+
+/// The first folder that moved here, by where it goes: there, and from where.
+/// `files` has the paths of the files here, by what is in them.
+fn folder_to_move(
+    here: &Here,
+    files: &HashMap<&str, Vec<&String>>,
+    there: &There,
+    known: &There,
+) -> Option<(String, String)> {
+    let is_free = |to: &str| {
+        let mut taken = known.keys().chain(there.keys());
+        here.contains_key(to) && !taken.any(|path| is_in(path, to))
+    };
+    let gone = known.iter().filter(|(path, it)| {
+        it.1 == Item::Folder && !here.contains_key(*path) && there.get(*path) == Some(it)
+    });
+    let moves = gone.filter_map(|(from, _)| {
+        let to = known.iter().find_map(|(path, (_, item))| {
+            let Item::File(sum) = item else {
+                return None;
+            };
+            let rest = path.strip_prefix(from).filter(|it| it.starts_with('/'))?;
+            let mut to = files.get(sum.as_str())?.iter();
+            to.find_map(|path| path.strip_suffix(rest).filter(|to| is_free(to)))
+        });
+        Some((to?.to_owned(), from.clone()))
+    });
+    moves.min()
+}
+
+/// Whether `path` is `folder` or is in it.
+#[must_use]
+pub fn is_in(path: &str, folder: &str) -> bool {
+    let rest = path.strip_prefix(folder);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// Finds what moved on one side alone, adds those steps to `steps`, and gives
 /// the sides as they are once that is done.
 fn moves(here: &Here, there: &There, known: &There, steps: &mut Vec<Step>) -> (Here, There, There) {
     let (mut here, mut there, mut known) = (here.clone(), there.clone(), known.clone());
+    folder_moves(&here, &mut there, &mut known, steps);
     let files: Vec<(String, (String, Item))> = known
         .iter()
         .filter(|(_, (_, item))| *item != Item::Folder)
@@ -370,6 +538,28 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_moved_here_moves_with_all_that_is_in_it() {
+        let old = ["A/", "A/a.md=1", "A/b.md=2"];
+        let step = Step::MoveThere(path("A"), path("B"));
+        assert_eq!(planned(&["B/", "B/a.md=1", "B/b.md=2"], &old, &old), [step]);
+        // One copied is still where it was.
+        let both = ["A/", "A/a.md=1", "A/b.md=2", "B/", "B/a.md=1"];
+        assert_eq!(
+            planned(&both, &old, &old),
+            [Step::Send(path("B")), Step::Send(path("B/a.md"))]
+        );
+        // What goes into a folder that both have does not take its place.
+        let old = ["A/", "A/a.md=1", "B/", "B/b.md=2"];
+        assert_eq!(
+            planned(&["B/", "B/a.md=1", "B/b.md=2"], &old, &old),
+            [
+                Step::MoveThere(path("A/a.md"), path("B/a.md")),
+                Step::TrashThere(path("A"))
+            ]
+        );
+    }
+
+    #[test]
     fn what_moved_and_changed_in_drive_does_both_here() {
         assert_eq!(
             planned(&["a.md=1"], &["1:b.md=2"], &["1:a.md=1"]),
@@ -428,7 +618,7 @@ mod tests {
             listed("6", "elsewhere", "b.md=1"),
         ];
         assert_eq!(
-            placed(&files, "root"),
+            placed(&files, "root").there,
             there(&[
                 "1:A/",
                 "2:A/B/",
@@ -439,12 +629,126 @@ mod tests {
         );
     }
 
+    fn place(id: &str, name: &str, from: &str, to: &str) -> Fix {
+        let [id, name, from, to] = [id, name, from, to].map(str::to_owned);
+        Fix::Place { id, name, from, to }
+    }
+
+    /// What `placed` gives, in whatever order Drive lists the files.
+    fn placed_any(files: &[Listed]) -> Placed {
+        let mut back = files.to_vec();
+        back.reverse();
+        let placed = placed(files, "r");
+        assert_eq!(super::placed(&back, "r"), placed);
+        placed
+    }
+
     #[test]
-    fn of_two_with_the_same_path_every_computer_takes_the_same() {
-        let (one, two) = (listed("1", "r", "a.md=1"), listed("2", "r", "a.md=2"));
-        let expected = there(&["1:a.md=1"]);
-        assert_eq!(placed(&[one.clone(), two.clone()], "r"), expected);
-        assert_eq!(placed(&[two, one], "r"), expected);
+    fn of_files_with_the_same_path_each_gets_a_name() {
+        let is = placed_any(&[
+            listed("1", "r", "a.md=1"),
+            listed("2", "r", "a.md=2"),
+            listed("3", "r", "a.md=3"),
+            // After the others, and still its own.
+            listed("4", "r", "a 2.md=4"),
+        ]);
+        assert_eq!(
+            is.there,
+            there(&["1:a.md=1", "4:a 2.md=4", "2:a 3.md=2", "3:a 4.md=3"])
+        );
+        assert_eq!(
+            is.fixes,
+            [
+                place("2", "a 3.md", "r", "r"),
+                place("3", "a 4.md", "r", "r")
+            ]
+        );
+        assert!(is.twins.is_empty());
+        // One that is the same as the first is one too many.
+        let is = placed_any(&[listed("1", "r", "a.md=1"), listed("2", "r", "a.md=1")]);
+        assert_eq!(is.there, there(&["1:a.md=1"]));
+        assert_eq!(is.fixes, [Fix::Drop(path("2"), Item::File("1".to_owned()))]);
+    }
+
+    #[test]
+    fn folders_with_the_same_path_are_one() {
+        let is = placed_any(&[
+            listed("1", "r", "W/"),
+            listed("2", "r", "W/"),
+            listed("3", "1", "a.md=1"),
+            listed("4", "2", "a.md=2"),
+            listed("5", "2", "b.md=3"),
+            listed("6", "2", "X/"),
+            listed("7", "6", "c.md=4"),
+        ]);
+        assert_eq!(
+            is.there,
+            there(&[
+                "1:W/",
+                "3:W/a.md=1",
+                "4:W/a 2.md=2",
+                "5:W/b.md=3",
+                "6:W/X/",
+                "7:W/X/c.md=4"
+            ])
+        );
+        assert_eq!(
+            is.fixes,
+            [
+                place("5", "b.md", "2", "1"),
+                place("6", "X", "2", "1"),
+                place("4", "a 2.md", "2", "1"),
+            ]
+        );
+        assert_eq!(is.twins, BTreeMap::from([(path("W"), vec![path("2")])]));
+    }
+
+    #[test]
+    fn a_folder_and_a_note_with_the_same_path_are_both_there() {
+        let is = placed_any(&[
+            listed("1", "r", "a.md=1"),
+            listed("2", "r", "a.md/"),
+            listed("3", "2", "b.md=2"),
+            listed("4", "r", "c.md/"),
+            listed("5", "r", "c.md=3"),
+        ]);
+        let expected = [
+            "1:a.md=1",
+            "2:a 2.md/",
+            "3:a 2.md/b.md=2",
+            "4:c.md/",
+            "5:c 2.md=3",
+        ];
+        assert_eq!(is.there, there(&expected));
+        assert_eq!(
+            is.fixes,
+            [
+                place("2", "a 2.md", "r", "r"),
+                place("5", "c 2.md", "r", "r")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_note_is_like_another_with_half_of_its_words() {
+        for (one, other, expected) in [
+            ("a b c d", "a b x y", true),
+            ("a b c d", "a x y z", false),
+            ("a b", "a b c d", true),
+            ("a b", "a b c d e", false),
+            ("a b c d e", "a b", false),
+            ("a\n\nb", " b  a", true),
+            ("a b c", "a x y", false),
+            ("a b c d e f", "a b c x y z", true),
+            ("", "", false),
+            ("a", "b", false),
+        ] {
+            assert_eq!(
+                is_like(one.as_bytes(), other.as_bytes()),
+                expected,
+                "{one}, {other}"
+            );
+        }
     }
 
     #[test]
@@ -466,7 +770,11 @@ mod tests {
                     file.item = Item::Folder;
                 }
                 let inside = listed("2", "1", "a.md=1");
-                assert_eq!(placed(&[file, inside], "r"), There::new(), "{name:?}{kind}");
+                assert_eq!(
+                    placed(&[file, inside], "r"),
+                    Placed::default(),
+                    "{name:?}{kind}"
+                );
             }
         }
     }
@@ -474,12 +782,18 @@ mod tests {
     #[test]
     fn a_folder_inside_itself_ends() {
         let files = [listed("1", "r", "A/"), listed("r", "1", "B/")];
-        assert_eq!(placed(&files, "r"), there(&["1:A/", "r:A/B/"]));
+        assert_eq!(placed(&files, "r").there, there(&["1:A/", "r:A/B/"]));
     }
 
     #[test]
     fn notes_folders_and_the_images_of_notebook_are_synced() {
-        for note in ["a.md", "A/B/a.MD", ".images/a.png", "é a.md"] {
+        for note in [
+            "a.md",
+            "A/B/a.MD",
+            ".images/a.png",
+            ".images/a b.JPEG",
+            "é a.md",
+        ] {
             assert!(is_synced(note, false), "{note}");
         }
         for other in [
@@ -489,6 +803,8 @@ mod tests {
             "A/.b/a.md",
             ".images",
             ".images/.a.png",
+            ".images/a.pdf",
+            ".images/png",
             ".md",
             ".images/A/a.png",
             "A/.images/a.png",

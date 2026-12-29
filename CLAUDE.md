@@ -326,7 +326,9 @@ infrastructure  implements the ports: note files, atomic writer, trash, folder
   a `Secret`, which `{:?}` does not show. `domain/sync.rs` compares the two sides with what both had
   the last time, the `Ledger`, and says the steps; `application/syncing.rs` does them, each checked
   right before; `drive.rs` is what is asked of Google. `test_drive.rs` is a Drive in memory, and a test
-  there does things at random on two computers: after a change, run it once with many more seeds. The
+  there does things at random on two computers, one syncing in the middle of the other too: after a
+  change, run it once with many more seeds. Drive lets files share a path, so `placed` gives each one its
+  own and says the `Fix`es that make Drive so, the same on every computer. The
   binary has the sync only when built with `NOTEBOOK_GOOGLE_CLIENT_ID` and
   `NOTEBOOK_GOOGLE_CLIENT_SECRET` in the environment. The tests of the keyring have a bus of their own
   that starts no service: with `dbus-daemon --session`, asking for a keyring starts the user's.

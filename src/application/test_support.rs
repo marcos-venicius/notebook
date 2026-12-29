@@ -17,6 +17,9 @@ pub struct Memory {
     links: RefCell<BTreeMap<PathBuf, PathBuf>>,
     trash: RefCell<Vec<PathBuf>>,
     refuses: Cell<bool>,
+    /// What cannot be read, and the folders that another disk is at.
+    pub unread: RefCell<BTreeSet<PathBuf>>,
+    pub disks: RefCell<BTreeSet<PathBuf>>,
     seconds: Cell<u32>,
 }
 
@@ -80,6 +83,13 @@ impl Memory {
         }
     }
 
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        if self.unread.borrow().contains(path) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
     fn take(&self, at: &Path) {
         let mut files = self.files.borrow_mut();
         files.retain(|path, _| !path.starts_with(at));
@@ -91,6 +101,7 @@ impl Memory {
 impl NoteStore for &Memory {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         self.check()?;
+        self.check_read(path)?;
         let files = self.files.borrow();
         let file = files.get(&self.real(path)).cloned();
         file.ok_or_else(|| io::ErrorKind::NotFound.into())
@@ -121,6 +132,7 @@ impl NoteStore for &Memory {
     }
 
     fn list(&self, path: &Path) -> io::Result<Vec<Listed>> {
+        self.check_read(path)?;
         let real = self.real(path);
         let (files, folders) = (self.files.borrow(), self.folders.borrow());
         let links = self.links.borrow();
@@ -140,6 +152,12 @@ impl NoteStore for &Memory {
         self.seconds.set(self.seconds.get() + 1);
         let code = bytes.iter().map(|&byte| u32::from(byte)).sum::<u32>();
         (time, format!("{code:08x}"))
+    }
+
+    fn disk(&self, path: &Path) -> u64 {
+        let disks = self.disks.borrow();
+        let count = path.ancestors().filter(|it| disks.contains(*it)).count();
+        u64::try_from(count).unwrap()
     }
 
     fn week_ago(&self) -> String {

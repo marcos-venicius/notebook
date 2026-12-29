@@ -67,6 +67,14 @@ struct Entry {
     md5_checksum: String,
     app_properties: Value,
     trashed: bool,
+    head_revision_id: String,
+}
+
+/// What was in a file, each time.
+#[derive(Debug, Deserialize)]
+struct Revisions {
+    #[serde(default)]
+    revisions: Vec<Entry>,
 }
 
 /// Google Drive, with the access to the user's account.
@@ -178,12 +186,18 @@ impl<W: Web> Drive<'_, W> {
         Ok(entry.id)
     }
 
-    /// Puts a new file in a folder, and gives its ID.
+    /// Puts a new file in a folder, and gives its ID; none when the folder is
+    /// in the trash, and so is the file.
     ///
     /// # Errors
     ///
     /// When it is not put there.
-    pub fn create(&self, name: &str, parent: &str, bytes: &[u8]) -> Result<String, Trouble> {
+    pub fn create(
+        &self,
+        name: &str,
+        parent: &str,
+        bytes: &[u8],
+    ) -> Result<Option<String>, Trouble> {
         let about = json!({"name": name, "parents": [parent]});
         // Between the parts, a line that is in none of them.
         let mut mark = "notebook".to_owned();
@@ -201,21 +215,43 @@ impl<W: Web> Drive<'_, W> {
         .into_bytes();
         sent.extend(bytes);
         sent.extend(format!("\r\n--{mark}--\r\n").into_bytes());
-        let address = format!("{UPLOADS}?uploadType=multipart&fields=id");
+        let address = format!("{UPLOADS}?uploadType=multipart&fields=id,trashed");
         let kind = format!("multipart/related; boundary={mark}");
         let entry: Entry = self.ask(Method::Post, &address, Some((&kind, &sent)))?;
-        Ok(entry.id)
+        Ok((!entry.trashed).then_some(entry.id))
     }
 
-    /// Puts `bytes` in place of what is in the file `id`, called `name`.
+    /// Puts `bytes` in place of what is in the file `id`, called `name`, and
+    /// gives the ID that Drive gives to this version of it; none when the file
+    /// is in the trash.
     ///
     /// # Errors
     ///
     /// When they are not put there; the file is then as it was.
-    pub fn update(&self, id: &str, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
-        let address = format!("{UPLOADS}/{id}?uploadType=media&fields=id");
-        self.ask::<Entry>(Method::Patch, &address, Some((kind_of(name), bytes)))?;
-        Ok(())
+    pub fn update(&self, id: &str, name: &str, bytes: &[u8]) -> Result<Option<String>, Trouble> {
+        let address = format!("{UPLOADS}/{id}?uploadType=media&fields=headRevisionId,trashed");
+        let entry: Entry = self.ask(Method::Patch, &address, Some((kind_of(name), bytes)))?;
+        Ok((!entry.trashed).then_some(entry.head_revision_id))
+    }
+
+    /// What was in the file `id` right before `ours` was put there, when it is
+    /// not `known`: someone put it there meanwhile, and it was written over.
+    ///
+    /// # Errors
+    ///
+    /// When Drive does not say.
+    pub fn lost(&self, id: &str, ours: &str, known: &Item) -> Result<Option<Vec<u8>>, Trouble> {
+        let address =
+            format!("{FILES}/{id}/revisions?pageSize=1000&fields=revisions(id,md5Checksum)");
+        let Revisions { revisions } = self.ask(Method::Get, &address, None)?;
+        // The oldest is first.
+        let place = revisions.iter().position(|it| it.id == ours);
+        let before = place.and_then(|place| revisions[..place].last());
+        let Some(before) = before.filter(|it| Item::File(it.md5_checksum.clone()) != *known) else {
+            return Ok(None);
+        };
+        let address = format!("{FILES}/{id}/revisions/{}?alt=media", before.id);
+        self.bytes(&address).map(Some)
     }
 
     /// What is in the file `id`.
@@ -224,7 +260,11 @@ impl<W: Web> Drive<'_, W> {
     ///
     /// When it does not come.
     pub fn fetch(&self, id: &str) -> Result<Vec<u8>, Trouble> {
-        let (status, body) = self.send(Method::Get, &format!("{FILES}/{id}?alt=media"), None)?;
+        self.bytes(&format!("{FILES}/{id}?alt=media"))
+    }
+
+    fn bytes(&self, address: &str) -> Result<Vec<u8>, Trouble> {
+        let (status, body) = self.send(Method::Get, address, None)?;
         if status == 200 {
             Ok(body)
         } else {
@@ -243,25 +283,27 @@ impl<W: Web> Drive<'_, W> {
         if from != to {
             address = format!("{address}&addParents={to}&removeParents={from}");
         }
-        self.change(&address, &json!({"name": name}))
+        self.change(&address, &json!({"name": name})).map(drop)
     }
 
-    /// Sends what is at `id` to the trash of Drive.
+    /// Sends what is at `id`, which was `known`, to the trash of Drive. It
+    /// comes back when someone changed it right before.
     ///
     /// # Errors
     ///
     /// When it does not go.
-    pub fn trash(&self, id: &str) -> Result<(), Trouble> {
-        self.change(
-            &format!("{FILES}/{id}?fields=id"),
-            &json!({"trashed": true}),
-        )
+    pub fn trash(&self, id: &str, known: &Item) -> Result<(), Trouble> {
+        let address = format!("{FILES}/{id}?fields=md5Checksum");
+        let entry = self.change(&address, &json!({"trashed": true}))?;
+        if matches!(known, Item::File(sum) if *sum != entry.md5_checksum) {
+            self.change(&address, &json!({"trashed": false}))?;
+        }
+        Ok(())
     }
 
-    fn change(&self, address: &str, to: &Value) -> Result<(), Trouble> {
+    fn change(&self, address: &str, to: &Value) -> Result<Entry, Trouble> {
         let sent = to.to_string();
-        self.ask::<Entry>(Method::Patch, address, Some((JSON, sent.as_bytes())))?;
-        Ok(())
+        self.ask(Method::Patch, address, Some((JSON, sent.as_bytes())))
     }
 
     fn ask<T: for<'a> Deserialize<'a>>(
